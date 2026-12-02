@@ -164,6 +164,7 @@ def ms(v):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # Actionsの既定(cp1252)では日本語を出せない
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
     ap.add_argument("--n", type=int, default=20)
@@ -227,8 +228,8 @@ def main():
         for e in sorted(set(r["errors"])):
             lines.append(f"- エラー({r['name']}): {e}")
     text = "\n".join(lines)
-    print(text)
     (outdir / "result.md").write_text(text, encoding="utf-8")
+    print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
