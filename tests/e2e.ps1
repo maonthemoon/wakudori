@@ -555,6 +555,9 @@ try {
         $bounds = $background.Bounds
         [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(($bounds.X + 200), ($bounds.Y + 200))
 
+        # 撮影はPNGの保存のあとでregions.json(前回の範囲)を書き, それから選択画面を閉じる.
+        # 閉じるのを待たずに書き換えると, アプリが古い内容で上書きすることがある.
+        if (-not (Wait-Until { -not (Test-Overlay) })) { throw "前のケースの選択画面が閉じません" }
         Write-Settings $null
         $regionsPath = Join-Path $cfgDir "regions.json"
         $region = @{ name = "watch-regression"; x = ($bounds.X + 200); y = ($bounds.Y + 200); width = 320; height = 240 }
