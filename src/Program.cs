@@ -7,13 +7,13 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace Wakudori
 {
-    // タスクトレイに常駐し, ホットキーで選択画面を開く(SPEC.mdの8章の4). 2つ目は起動しない.
+    // タスクトレイに常駐し, ホットキーで選択画面を開く(SPEC.mdの8章の4). 2つ目は起動しない. 引数があればコマンドラインから撮る(SPEC 5.5)
     internal static class Program
     {
         private const string MutexName = "Local\\Wakudori.SingleInstance";
 
         [STAThread]
-        private static int Main()
+        private static int Main(string[] args)
         {
             // マニフェストでPer-Monitor V2にしている. 念のためAPIでも指定する(すでに指定済みなら失敗するのが正常).
             try
@@ -23,6 +23,9 @@ namespace Wakudori
             catch (EntryPointNotFoundException)
             {
             }
+
+            // 引数があれば, コマンドラインからの撮影(H21). 常駐しているWakudoriがあっても動く
+            if (args.Length > 0) return CommandLine.Run(args);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
