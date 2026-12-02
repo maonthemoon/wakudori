@@ -65,9 +65,10 @@ def wait_clipboard_change(seq, timeout=3.0):
 
 
 def press_printscreen():
-    VK_SNAPSHOT = 0x2C
-    user32.keybd_event(VK_SNAPSHOT, 0, 0, 0)
-    user32.keybd_event(VK_SNAPSHOT, 0, 2, 0)
+    # PrintScreenは拡張キー(スキャンコード0x37)として送る
+    VK_SNAPSHOT, EXTENDED, KEYUP = 0x2C, 0x1, 0x2
+    user32.keybd_event(VK_SNAPSHOT, 0x37, EXTENDED, 0)
+    user32.keybd_event(VK_SNAPSHOT, 0x37, EXTENDED | KEYUP, 0)
 
 
 def grab_clipboard_image(retries=20):

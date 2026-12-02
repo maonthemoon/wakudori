@@ -22,6 +22,14 @@ jobs:
           python-version: "3.12"
       - name: Install packages
         run: python -m pip install --quiet pillow python-pptx
+      - name: PrintScreenで画面全体をクリップボードに入れる設定にする
+        shell: pwsh
+        run: |
+          New-Item -Force -Path "HKCU:\Control Panel\Keyboard" | Out-Null
+          Set-ItemProperty -Path "HKCU:\Control Panel\Keyboard" -Name PrintScreenKeyForSnippingEnabled -Type DWord -Value 0
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 5
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep -Seconds 5 }
       - name: Run bench
         shell: pwsh
         run: python tools/bench/capture_bench.py --exe out\Wakudori.exe --n 20 --out "${{ runner.temp }}\bench-out"
