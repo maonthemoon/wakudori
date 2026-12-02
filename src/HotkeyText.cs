@@ -114,6 +114,12 @@ namespace Wakudori
             return true;
         }
 
+        // キーの名前(KeyNameの名前か別名. 大文字・小文字どちらでも)を仮想キーコードにする.
+        public static bool TryParseKey(string t, out int vk)
+        {
+            return TryKey(t, out vk);
+        }
+
         private static bool TryKey(string t, out int vk)
         {
             if (NameToVk.TryGetValue(t, out vk)) return true;
@@ -207,17 +213,63 @@ namespace Wakudori
         // 撮影キー(settings.jsonのcaptureKey. H11)の既定. A
         public const int DefaultCaptureVk = 0x41;
 
-        // 撮影キーを読む. 使えるのは英字1文字(大文字・小文字どちらでも)だけ. 選択画面の操作に使うE, F, Wは除く.
+        // 撮影キーに使えないキー(予約)の一覧. 登録の画面に出す. 起動キーは修飾キーなしのときだけ別に足す
+        public static readonly string[] ReservedCaptureKeys = { "1〜9", "E", "F", "W", "Space", "Enter", "Esc", "矢印", "Tab" };
+
+        // 撮影キーを読む(settings.jsonのcaptureKey). 起動キーと同じ名前で書く("Q", "F2", "NonConvert"など. 大文字・小文字どちらでも).
+        // 名前を読めて, 予約でもないときだけtrue. 起動キーとの重なりはCaptureKeyProblemで別に見る
         public static bool TryParseCaptureKey(string s, out int vk)
         {
             vk = 0;
             if (s == null) return false;
-            s = s.Trim();
-            if (s.Length != 1) return false;
-            char c = char.ToUpperInvariant(s[0]);
-            if (c < 'A' || c > 'Z' || c == 'E' || c == 'F' || c == 'W') return false;
-            vk = c;
+            int v;
+            if (!TryKey(s.Trim(), out v) || CaptureKeyProblem(v, null) != null) return false;
+            vk = v;
             return true;
+        }
+
+        // 撮影キーにできないなら理由, できるならnull. launchHotkey: 起動キー(settings.jsonのhotkeyの書き方. 修飾キーなしのときだけ重なる)
+        public static string CaptureKeyProblem(int vk, string launchHotkey)
+        {
+            string name = KeyName(vk);
+            if (name == null || IsModifierKey(vk)) return "このキーは撮影キーに使えません.";
+            if ((vk >= 0x31 && vk <= 0x39) || (vk >= 0x61 && vk <= 0x69))
+                return (vk >= 0x61 ? vk - 0x60 : vk - 0x30).ToString(CultureInfo.InvariantCulture)
+                    + "は, 選択画面では保存した範囲の呼び出しに, 書き込みの画面では色の切り替えに使っています.";
+            switch (vk)
+            {
+                case 0x45: return "Eは書き込みに使っています.";
+                case 0x46: return "Fは全画面を撮るのに使っています.";
+                case 0x57: return "Wは見張り撮影に使っています.";
+                case 0x20: return "Spaceは, 止めた画面と動いている画面の切り替えに使っています.";
+                case 0x0D: return "Enterは, 撮影キーを決めなくても撮れます.";
+                case 0x1B: return "Escは選択画面を閉じるのに使っています.";
+                case 0x25: case 0x26: case 0x27: case 0x28: return "矢印キーは枠を動かすのに使っています.";
+                case 0x09: return "Tabは, 書き込みの画面で道具の帯を隠すのに使っています.";
+                case 0x2C: return "PrintScreenは選択画面に届かないため, 使えません.";
+            }
+            HotkeySpec launch;
+            if (launchHotkey != null && TryParse(launchHotkey, out launch) && launch.Modifiers == HotkeyModifiers.None && launch.Vk == vk)
+                return name + "は起動キーに使っています.";
+            return null;
+        }
+
+        // 使えないキーの一覧(ReservedCaptureKeys)の中で, vkに当たるもの. なければnull
+        public static string ReservedCaptureGroup(int vk)
+        {
+            if ((vk >= 0x31 && vk <= 0x39) || (vk >= 0x61 && vk <= 0x69)) return "1〜9";
+            if (vk >= 0x25 && vk <= 0x28) return "矢印";
+            switch (vk)
+            {
+                case 0x45: return "E";
+                case 0x46: return "F";
+                case 0x57: return "W";
+                case 0x20: return "Space";
+                case 0x0D: return "Enter";
+                case 0x1B: return "Esc";
+                case 0x09: return "Tab";
+            }
+            return null;
         }
     }
 }

@@ -157,8 +157,16 @@ internal static class HotkeyTests
         Check("capturekey: default", HotkeyText.DefaultCaptureVk == 0x41);
         Check("capturekey: rejects W", !HotkeyText.TryParseCaptureKey("W", out ck) && ck == 0);
         Check("capturekey: rejects w", !HotkeyText.TryParseCaptureKey("w", out ck) && ck == 0);
+        // H20: 英字のほかのキーも名前で書ける
+        Check("capturekey: F2", HotkeyText.TryParseCaptureKey("F2", out ck) && ck == 0x71);
+        Check("capturekey: 0", HotkeyText.TryParseCaptureKey("0", out ck) && ck == 0x30);
+        Check("capturekey: NonConvert", HotkeyText.TryParseCaptureKey("nonconvert", out ck) && ck == 0x1D);
+        Check("capturekey: Oem1", HotkeyText.TryParseCaptureKey("Oem1", out ck) && ck == 0xBA);
+        Check("capturekey: Num0", HotkeyText.TryParseCaptureKey("Num0", out ck) && ck == 0x60);
+        Check("capturekey: Delete", HotkeyText.TryParseCaptureKey("Del", out ck) && ck == 0x2E);
         bool ckFails = true;
-        string[] bad = { null, "", " ", "E", "e", "F", "f", "1", "AB", "Enter", "Space", "Tab", "Ctrl+A", "あ", "Ａ", "@" };
+        string[] bad = { null, "", " ", "E", "e", "F", "f", "1", "9", "Num1", "Num9", "AB", "Enter", "Space", "Tab", "Esc",
+            "Left", "Up", "Right", "Down", "PrintScreen", "Ctrl+A", "あ", "Ａ", "@", "0x14", "0x10", "0xA0" };
         foreach (string b in bad)
         {
             ck = 123;
@@ -166,6 +174,28 @@ internal static class HotkeyTests
             ckFails = ckFails && !r && ck == 0;
         }
         Check("capturekey: rejects", ckFails);
+
+        // 使えない理由(H20)
+        Check("problem: 3", HotkeyText.CaptureKeyProblem(0x33, null) == "3は, 選択画面では保存した範囲の呼び出しに, 書き込みの画面では色の切り替えに使っています.");
+        Check("problem: Num7", HotkeyText.CaptureKeyProblem(0x67, null).StartsWith("7は"));
+        Check("problem: W", HotkeyText.CaptureKeyProblem(0x57, null) == "Wは見張り撮影に使っています.");
+        Check("problem: Down", HotkeyText.CaptureKeyProblem(0x28, null) == "矢印キーは枠を動かすのに使っています.");
+        Check("problem: CapsLock", HotkeyText.CaptureKeyProblem(0x14, null) == "このキーは撮影キーに使えません.");
+        Check("problem: Shift", HotkeyText.CaptureKeyProblem(0x10, null) == "このキーは撮影キーに使えません.");
+        Check("problem: Q ok", HotkeyText.CaptureKeyProblem(0x51, null) == null);
+        Check("problem: S ok", HotkeyText.CaptureKeyProblem(0x53, "Ctrl+Shift+S") == null);
+        Check("problem: F12 launch", HotkeyText.CaptureKeyProblem(0x7B, "F12") == "F12は起動キーに使っています.");
+        Check("problem: F12 with mods ok", HotkeyText.CaptureKeyProblem(0x7B, "Ctrl+F12") == null);
+        Check("problem: bad launch ok", HotkeyText.CaptureKeyProblem(0x7B, "???") == null);
+        bool groupsOk = true;
+        int[] reservedVks = { 0x31, 0x39, 0x61, 0x69, 0x45, 0x46, 0x57, 0x20, 0x0D, 0x1B, 0x25, 0x26, 0x27, 0x28, 0x09 };
+        foreach (int v in reservedVks)
+        {
+            string g = HotkeyText.ReservedCaptureGroup(v);
+            groupsOk = groupsOk && g != null && Array.IndexOf(HotkeyText.ReservedCaptureKeys, g) >= 0 && HotkeyText.CaptureKeyProblem(v, null) != null;
+        }
+        Check("group: reserved keys are listed", groupsOk);
+        Check("group: Q none", HotkeyText.ReservedCaptureGroup(0x51) == null);
 
         Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
         return failed == 0 ? 0 : 1;

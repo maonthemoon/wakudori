@@ -20,7 +20,7 @@ namespace Wakudori
         private readonly Timer statusTimer = new Timer { Interval = 4000 };
         private readonly Label status;
         private readonly Label hotkey;
-        private readonly ComboBox captureKey;
+        private readonly Label captureKey;
         private readonly Label savePath;
         private readonly ThemedButton resetFolder;
         private readonly Panel cleanupRow;
@@ -82,15 +82,16 @@ namespace Wakudori
             AddRow(capture, "起動キー", "選択画面を開くキー", hotkey, changeHotkey);
             RefreshHotkey();
 
-            captureKey = Choice("撮影キー", 80);
-            for (char key = 'A'; key <= 'Z'; key++)
+            // 撮影キーも起動キーと同じく, 押して登録する(H20. 一覧から選ぶ形はやめた)
+            ThemedButton changeCaptureKey = Button("変更", ButtonKind.Secondary, ChangeCaptureKey);
+            changeCaptureKey.Enabled = settings.CanSave;
+            captureKey = new Label
             {
-                int vk;
-                if (HotkeyText.TryParseCaptureKey(key.ToString(), out vk)) captureKey.Items.Add(key.ToString());
-            }
-            captureKey.SelectedItem = ((char)settings.CaptureVk).ToString();
-            captureKey.SelectedIndexChanged += ChangeCaptureKey;
-            AddRow(capture, "撮影キー", "Enterのほかに撮るキー", captureKey);
+                Font = small, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleRight,
+                UseMnemonic = false, AutoEllipsis = true, Size = new Size(S(162), S(32))
+            };
+            AddRow(capture, "撮影キー", "Enterのほかに撮るキー", captureKey, changeCaptureKey);
+            RefreshCaptureKey();
 
             y = capture.Bottom + S(18);
             Panel startup = AddCard(content, pad - 1, cardWidth, "起動", y);
@@ -256,12 +257,21 @@ namespace Wakudori
             RefreshHotkey();
         }
 
-        private void ChangeCaptureKey(object sender, EventArgs e)
+        private void RefreshCaptureKey()
         {
-            string key = captureKey.SelectedItem as string;
-            if (key == null || key[0] == settings.CaptureVk) return;
-            if (TrySave("captureKey", key)) settings.CaptureVk = key[0];
-            else captureKey.SelectedItem = ((char)settings.CaptureVk).ToString();
+            captureKey.Text = CaptureKeyForm.KeyLabel(settings.CaptureVk);
+        }
+
+        private void ChangeCaptureKey()
+        {
+            using (CaptureKeyForm form = new CaptureKeyForm(settings.CaptureVk, app.CurrentHotkey))
+            {
+                form.StartPosition = FormStartPosition.CenterParent;
+                form.ShowInTaskbar = false;
+                if (form.ShowDialog(this) != DialogResult.OK || IsDisposed) return;
+                if (TrySave("captureKey", HotkeyText.KeyName(form.Result))) settings.CaptureVk = form.Result;
+                RefreshCaptureKey();
+            }
         }
 
         private void ChooseSaveFolder()
@@ -386,7 +396,7 @@ namespace Wakudori
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (keyData == Keys.Escape && !captureKey.DroppedDown && !cleanupDays.DroppedDown)
+            if (keyData == Keys.Escape && !cleanupDays.DroppedDown)
             {
                 Close();
                 return true;

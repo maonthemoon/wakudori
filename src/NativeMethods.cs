@@ -230,6 +230,11 @@ namespace Wakudori
         [DllImport("user32.dll")]
         public static extern short GetKeyState(int vk);
 
+        public const uint MAPVK_VK_TO_CHAR = 2;
+
+        [DllImport("user32.dll")]
+        public static extern uint MapVirtualKey(uint code, uint mapType);
+
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
 

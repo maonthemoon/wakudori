@@ -149,7 +149,7 @@ public static class E2E
 }
 "@
 
-$VK = @{ Enter = 0x0D; Esc = 0x1B; Ctrl = 0x11; F12 = 0x7B; A = 0x41; E = 0x45; Q = 0x51; W = 0x57; One = 0x31 }
+$VK = @{ Enter = 0x0D; Esc = 0x1B; Ctrl = 0x11; F12 = 0x7B; A = 0x41; E = 0x45; Q = 0x51; W = 0x57; One = 0x31; F2 = 0x71 }
 $cfgDir = Join-Path $env:APPDATA "Wakudori"
 $shots = Join-Path ([IO.Path]::GetTempPath()) ("wakudori-e2e-" + [Guid]::NewGuid().ToString("N"))
 $screens = $env:E2E_SCREENS
@@ -427,6 +427,22 @@ try {
     Write-Settings "E"
     Check-InvalidCaptureKey "3"
     Reset-Screens "3"
+
+    # 3b. 英字のほかのキー(F2)も撮影キーにできる(H20)
+    Write-Settings "F2"
+    $n = Get-Shots
+    $selected = Open-Selection
+    Check "3b 選択画面が開く" $selected
+    if ($selected) {
+        [E2E]::Press($VK.F2)
+        Check "3b F2で撮る" (Wait-Until { (Get-Shots) -eq $n + 1 })
+    }
+    Reset-Screens "3b"
+
+    # 3c. 数字は範囲の呼び出しに使うので, 撮影キーに設定するとお知らせが出る(H20)
+    Write-Settings "1"
+    Check-InvalidCaptureKey "3c"
+    Reset-Screens "3c"
 
     # 4. 前回の範囲を見張り, 白・青・青地に赤の3枚を撮る. 小さな変化では撮らない.
     $watchKeySent = [ref]$false

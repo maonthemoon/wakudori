@@ -56,10 +56,12 @@ namespace Wakudori
                 // 空・null・未指定なら既定(A). 使えないキーなら既定にして知らせる
                 if (d.TryGetValue("captureKey", out v) && v != null && !(v is string && ((string)v).Trim().Length == 0))
                 {
-                    int vk;
-                    if (v is string && HotkeyText.TryParseCaptureKey((string)v, out vk)) s.CaptureVk = vk;
+                    int vk = 0;
+                    string reason = v is string && HotkeyText.TryParseKey(((string)v).Trim(), out vk)
+                        ? HotkeyText.CaptureKeyProblem(vk, s.Hotkey) : "キーの名前を読めません.";
+                    if (reason == null) s.CaptureVk = vk;
                     else s.CaptureKeyProblem = "設定ファイルの撮影キー(captureKey)「" + Convert.ToString(v) + "」は使えません. Aを使います.\n"
-                        + "使えるのは英字1文字です(E, F, Wは除く): " + path;
+                        + reason + " トレイの「設定」で別のキーにしてください: " + path;
                 }
                 if (d.TryGetValue("autoDelete", out v))
                 {
