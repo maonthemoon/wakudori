@@ -108,7 +108,7 @@ VBAやPythonから, 保存した範囲を名前で指定して撮れます. 人�
 Wakudori.exe --capture 測定結果 --out C:\work\result01.png
 ```
 
-`--clipboard`でクリップボードにも入れられ, `--list`で範囲の名前の一覧を出せます. 終了コードと例は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli)にあります.
+`--clipboard`でクリップボードにも入れられ, `--list`で範囲の名前と座標の一覧を出せます. 終了コードと例, 座標だけを受け取ってプログラムの中で撮る使い方は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli)にあります.
 
 ### トレイのメニューと設定
 
