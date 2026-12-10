@@ -307,6 +307,21 @@ internal static class Program
             "pen points outside the image are retained without clamping");
     }
 
+    // 矢印の線は, 先の三角の付け根の真ん中(始点と終点を結ぶ線の上)で終わる
+    private static void ArrowShaft()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 200));
+        EditPart arrow = EditPart.FromDrag(EditPartKind.Arrow, new PointF(10, 10), new PointF(110, 60), doc.Defaults, false);
+        PointF end = arrow.ArrowShaftEnd();
+        PointF[] head = arrow.ArrowHeadPoints();
+        float dx = 100, dy = 50;
+        float cross = (end.X - 10) * dy - (end.Y - 10) * dx;
+        Check(Math.Abs(cross) < 0.01f, "arrow shaft ends on the line from start to end");
+        Check(Near(end, new PointF((head[1].X + head[2].X) / 2, (head[1].Y + head[2].Y) / 2)), "arrow shaft ends at the middle of the head base");
+        float back = (float)Math.Sqrt((110 - end.X) * (110 - end.X) + (60 - end.Y) * (60 - end.Y));
+        Check(Near(back, Math.Max(arrow.StrokeWidth * 3, 10)), "arrow shaft stops one head length before the tip");
+    }
+
     private static int Main()
     {
         Placement();
@@ -318,6 +333,7 @@ internal static class Program
         ViewAndWindow();
         ClickDoesNotChangeHistory();
         PenClickAndOutsidePoints();
+        ArrowShaft();
         Console.WriteLine(fail == 0 ? "ALL PASS" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
     }

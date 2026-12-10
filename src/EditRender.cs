@@ -98,7 +98,7 @@ namespace Wakudori
             PointF[] head = part.ArrowHeadPoints();
             float dx = part.End.X - part.Start.X, dy = part.End.Y - part.Start.Y;
             float length = (float)Math.Sqrt(dx * dx + dy * dy);
-            PointF foot = head[1];
+            PointF foot = part.ArrowShaftEnd(); // head[1]は三角の片方の角. そこまで引くと線が横にずれる
             if (length > Math.Max(pen.Width * 3, 10)) g.DrawLine(pen, part.Start, foot);
             using (SolidBrush brush = new SolidBrush(pen.Color))
                 g.FillPolygon(brush, head);

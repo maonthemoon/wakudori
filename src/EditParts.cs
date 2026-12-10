@@ -171,6 +171,13 @@ namespace Wakudori
         }
 
         // 矢印の塗りつぶし先端. 描画と当たり判定で同じ座標を使う.
+        // 矢印の線の終わり(先の三角の付け根の真ん中). 線はここまで引き, 先は三角で塗る
+        public PointF ArrowShaftEnd()
+        {
+            PointF[] head = ArrowHeadPoints();
+            return new PointF((head[1].X + head[2].X) / 2, (head[1].Y + head[2].Y) / 2);
+        }
+
         public PointF[] ArrowHeadPoints()
         {
             float dx = End.X - Start.X, dy = End.Y - Start.Y;
