@@ -28,7 +28,7 @@ VARIANTS = {  # 名前: (テーマ, 画面の幅, 解像度)
     "light": ("light", 900, 2), "dark": ("dark", 900, 2),
     "narrow-light": ("light", 412, 2), "narrow-dark": ("dark", 412, 2),
 }
-STATE = "() => { const r = document.querySelector('.demo'), o = []; for (const s of ['.ov', '.nf', '.opened', '.cursor', '.keycap', '.demo-tabs', '.demo-caption']) { const e = r.querySelector(s); o.push(e.hidden, e.className, e.style.cssText, e.innerHTML); } return [r.dataset.scene, o.join('|')]; }"
+STATE = "() => { const r = document.querySelector('.demo'), o = []; for (const s of ['.ov', '.nf', '.ew', '.opened', '.cursor', '.keycap', '.demo-tabs', '.demo-caption']) { const e = r.querySelector(s); o.push(e.hidden, e.className, e.style.cssText, e.innerHTML); } return [r.dataset.scene, o.join('|')]; }"
 
 LOCK = Path.home() / ".cache" / "make-demo.lock"  # wakudoriとhikidashiで共通
 

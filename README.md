@@ -7,11 +7,11 @@
     <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/images/demo-narrow-dark.webp">
     <source media="(max-width: 767px)" srcset="docs/images/demo-narrow-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
-    <img src="docs/images/demo-light.webp" alt="Wakudoriの動くデモ: 前回の範囲をそのまま撮る, 名前を付けて保存する, 呼び出す, 枠を合わせる, 一覧を整える">
+    <img src="docs/images/demo-light.webp" alt="Wakudoriの動くデモ: 前回の範囲をそのまま撮る, 名前を付けて保存する, 呼び出す, 枠を合わせる, 編集の窓で書き込んで貼る, 一覧を整える">
   </picture>
 </a>
 
-[ダウンロード](https://github.com/maonthemoon/wakudori/releases/latest) | [紹介のページ](https://maonthemoon.github.io/wakudori/)(5つの場面を選んで見られます) | [マニュアル](https://maonthemoon.github.io/wakudori/manual.html)
+[ダウンロード](https://github.com/maonthemoon/wakudori/releases/latest) | [紹介のページ](https://maonthemoon.github.io/wakudori/)(6つの場面を選んで見られます) | [マニュアル](https://maonthemoon.github.io/wakudori/manual.html)
 
 ホットキーを押すと, 前に撮った範囲がそのまま出ます. あとは`Enter`で撮るだけ. よく撮る範囲は, 名前を付けて残せます.
 
