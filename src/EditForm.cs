@@ -10,7 +10,7 @@ namespace Wakudori
         private const int WM_NCHITTEST = 0x0084;
         private const int HTCLIENT = 1;
         private const int HTCAPTION = 2;
-        private const int HandleSize96 = 8;
+        private const int HandleSize96 = 12; // つまみをつかめる広さ(描く丸は直径10〜12. H24)
 
         private enum DragKind { None, Pan, Move, Resize, Pen, Shape, Hide }
 

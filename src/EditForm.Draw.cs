@@ -68,18 +68,28 @@ namespace Wakudori
                     g.DrawRectangle(outline, topLeft.X, topLeft.Y, width, height);
             }
 
+            // つまみ(H24): クレイ色で塗った丸に白い縁(draw.io風). 線と矢印の両端は少し大きくし, 中に白い輪.
+            // つかんでいるつまみは一回り大きくする. 当たりの広さ(HandleAt)は変えない.
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float size = HandleSize96 * UiScale;
-            using (Pen border = new Pen(Theme.Accent, 1.5f * UiScale))
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (SolidBrush fill = new SolidBrush(Theme.Accent))
+            using (SolidBrush shadow = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
+            using (Pen rim = new Pen(Color.White, 1.5f * UiScale))
+            using (Pen ring = new Pen(Color.White, UiScale))
             {
                 foreach (EditHandlePoint handle in doc.HandlesOf())
                 {
                     PointF p = view.ToScreen(handle.Position);
-                    RectangleF box = new RectangleF(p.X - size / 2, p.Y - size / 2, size, size);
-                    using (GraphicsPath path = Theme.RoundedRect(box, 1.5f * UiScale))
+                    bool end = handle.Handle == EditHandle.Start || handle.Handle == EditHandle.End;
+                    bool active = drag == DragKind.Resize && handle.Handle == dragHandle;
+                    float r = (end || active ? 6 : 5) * UiScale;
+                    g.FillEllipse(shadow, p.X - r, p.Y - r + 0.6f * UiScale, r * 2, r * 2);
+                    g.FillEllipse(fill, p.X - r, p.Y - r, r * 2, r * 2);
+                    g.DrawEllipse(rim, p.X - r, p.Y - r, r * 2, r * 2);
+                    if (end)
                     {
-                        g.FillPath(Brushes.White, path);
-                        g.DrawPath(border, path);
+                        float inner = 3 * UiScale;
+                        g.DrawEllipse(ring, p.X - inner, p.Y - inner, inner * 2, inner * 2);
                     }
                 }
             }
