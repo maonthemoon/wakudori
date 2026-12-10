@@ -27,7 +27,7 @@ namespace Wakudori
                 return g.MeasureString(text, font, PointF.Empty, format);
         }
 
-        private static StringFormat TextFormat()
+        internal static StringFormat TextFormat()
         {
             return new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces);
         }

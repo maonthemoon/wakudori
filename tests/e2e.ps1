@@ -65,6 +65,18 @@ public static class E2E
         for (int i = mods.Length - 1; i >= 0; i--) keybd_event(mods[i], 0, KEYUP, UIntPtr.Zero);
     }
 
+    // 指定の位置で左クリックする.
+    public static void Click(int x, int y)
+    {
+        const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004;
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("クリックの位置に移動できません");
+        Thread.Sleep(100);
+        mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(50);
+        mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(100);
+    }
+
     // 修飾キーと左ボタンを押したまま, 途中を通って動かす.
     public static void Drag(int x1, int y1, int x2, int y2, byte modifier)
     {
@@ -186,7 +198,7 @@ public static class E2E
 }
 "@
 
-$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; F12 = 0x7B; A = 0x41; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
+$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; F12 = 0x7B; A = 0x41; B = 0x42; C = 0x43; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
 $cfgDir = Join-Path $env:APPDATA "Wakudori"
 $shots = Join-Path ([IO.Path]::GetTempPath()) ("wakudori-e2e-" + [Guid]::NewGuid().ToString("N"))
 $screens = $env:E2E_SCREENS
@@ -459,6 +471,22 @@ try {
         $y = [int](($bounds.Top + $bounds.Bottom) / 2)
         [E2E]::Drag(($x - 40), ($y - 40), ($x + 40), ($y + 40), $VK.Shift)
         Save-Screen "1c-drawn"
+
+        # 文字の道具を選び, 台の真ん中で打つ. 打っている間の画面を残し, Enterで確定しても窓は開いたままにする.
+        # 帯の左端から, 縁12 + 帯の左の余白6 + 7つ分(28+2) + ボタンの半分14の位置が文字のボタンの中心. 拡大率は100%として扱う.
+        $textButtonX = $bounds.Left + 12 + 6 + 7 * 30 + 14
+        $textButtonY = $bounds.Top + 12 + 22
+        [E2E]::Click($textButtonX, $textButtonY)
+        [E2E]::Click($x, $y)
+        [E2E]::Press($VK.A)
+        [E2E]::Press($VK.B)
+        [E2E]::Press($VK.C)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1c-typing"
+        [E2E]::Press($VK.Enter)
+        Check "1c 文字を打ってEnterで確定しても編集の窓は開いたまま" (-not (Wait-Until {
+            -not (Test-Edit -Foreground) -or (Test-Notice)
+        } 500)) -Required
 
         [E2E]::Press($VK.Esc)
         Check "1c 最初のEscでは編集の窓に留まる" (-not (Wait-Until {

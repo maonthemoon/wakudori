@@ -8,7 +8,7 @@ namespace Wakudori
 {
     internal sealed partial class EditForm
     {
-        private const int ToolbarWidth96 = 604;
+        private const int ToolbarWidth96 = 618;
 
         private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Close, Swatch }
 
@@ -40,11 +40,11 @@ namespace Wakudori
             for (int i = 0; i < EditDefaults.Colors.Count; i++)
             {
                 int index = i;
-                BarButton button = AddBarButton(BarIcon.Swatch, ColorNames[index], BarBounds(x, 26, 28),
+                BarButton button = AddBarButton(BarIcon.Swatch, ColorNames[index], BarBounds(x, 28, 28),
                     delegate { SelectColor(index); });
                 button.Swatch = EditDefaults.Colors[index];
                 swatches.Add(button);
-                x += 26;
+                x += 28;
             }
 
             AddSeparator(ref x);
@@ -128,6 +128,7 @@ namespace Wakudori
             private readonly float scale;
             private readonly Font sizeFont;
             private bool active;
+            private bool hot;
 
             public Color Swatch { get; set; }
 
@@ -154,6 +155,20 @@ namespace Wakudori
                 SetStyle(ControlStyles.StandardClick, true);
                 DoubleBuffered = true;
                 AccessibleRole = AccessibleRole.PushButton;
+            }
+
+            protected override void OnMouseEnter(EventArgs e)
+            {
+                base.OnMouseEnter(e);
+                hot = true;
+                Invalidate();
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                hot = false;
+                Invalidate();
             }
 
             protected override void OnTextChanged(EventArgs e)
@@ -184,6 +199,13 @@ namespace Wakudori
                     return;
                 }
 
+                // 右上のコピー, 保存, 閉じるだけ, カーソルが乗っている間に地を描く.
+                bool close = icon == BarIcon.Close;
+                if (hot && (icon == BarIcon.Copy || icon == BarIcon.Save || close))
+                    using (GraphicsPath bg = Theme.RoundedRect(ClientRectangle, 6 * scale))
+                    using (SolidBrush hotBrush = new SolidBrush(close ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Theme.BgMuted))
+                        g.FillPath(hotBrush, bg);
+
                 if (Active)
                     using (GraphicsPath bg = Theme.RoundedRect(ClientRectangle, 6 * scale))
                     using (SolidBrush muted = new SolidBrush(Theme.BgMuted))
@@ -199,7 +221,7 @@ namespace Wakudori
                 GraphicsState state = g.Save();
                 g.TranslateTransform((Width - 16 * scale) / 2, (Height - 16 * scale) / 2);
                 g.ScaleTransform(scale, scale);
-                DrawIcon(g, icon);
+                DrawIcon(g, icon, hot && close ? Color.White : Theme.Text);
                 g.Restore(state);
             }
 
@@ -224,22 +246,29 @@ namespace Wakudori
             {
                 float d = 18 * scale;
                 RectangleF circle = new RectangleF((Width - d) / 2, (Height - d) / 2, d, d);
+                GraphicsState state = g.Save();
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 using (SolidBrush color = new SolidBrush(Swatch)) g.FillEllipse(color, circle);
-                using (Pen border = new Pen(Theme.Border, scale))
-                    g.DrawEllipse(border, RectangleF.Inflate(circle, -scale / 2, -scale / 2));
+                // 灰色の輪は白の丸だけに付ける.
+                if (Swatch.ToArgb() == Color.White.ToArgb())
+                    using (Pen border = new Pen(Theme.Border, scale))
+                        g.DrawEllipse(border, RectangleF.Inflate(circle, -scale / 2, -scale / 2));
 
+                // 選んでいる色は, 丸から4px離した直径26の1pxの輪で示す.
                 if (Active)
-                    using (Pen ring = new Pen(Theme.Text, 1.5f * scale))
-                        g.DrawEllipse(ring, RectangleF.Inflate(circle, 2.75f * scale, 2.75f * scale));
+                    using (Pen ring = new Pen(Theme.Text, scale))
+                        g.DrawEllipse(ring, RectangleF.Inflate(circle, 4 * scale, 4 * scale));
+                g.Restore(state);
             }
         }
 
         // モックの16×16のSVGと同じ座標でアイコンを描く.
-        private static void DrawIcon(Graphics g, BarIcon icon)
+        private static void DrawIcon(Graphics g, BarIcon icon, Color color)
         {
             using (GraphicsPath path = new GraphicsPath())
-            using (SolidBrush ink = new SolidBrush(Theme.Text))
-            using (Pen pen = new Pen(Theme.Text, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (SolidBrush ink = new SolidBrush(color))
+            using (Pen pen = new Pen(color, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
                 switch (icon)
                 {

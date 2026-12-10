@@ -51,6 +51,7 @@ namespace Wakudori
             g.Restore(imageState);
 
             if (doc.Selected != null && doc.Selected != editingText) DrawSelection(g);
+            DrawTextEntry(g);
             g.Restore(state);
         }
 
