@@ -17,10 +17,13 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 public static class E2E
 {
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -62,6 +65,33 @@ public static class E2E
         for (int i = mods.Length - 1; i >= 0; i--) keybd_event(mods[i], 0, KEYUP, UIntPtr.Zero);
     }
 
+    // 修飾キーと左ボタンを押したまま, 途中を通って動かす.
+    public static void Drag(int x1, int y1, int x2, int y2, byte modifier)
+    {
+        const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004;
+        if (!SetCursorPos(x1, y1)) throw new InvalidOperationException("ドラッグの始点に移動できません");
+        keybd_event(modifier, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(50);
+        mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+        try
+        {
+            const int steps = 10;
+            for (int step = 1; step <= steps; step++)
+            {
+                Thread.Sleep(20);
+                if (!SetCursorPos(x1 + (x2 - x1) * step / steps, y1 + (y2 - y1) * step / steps))
+                    throw new InvalidOperationException("ドラッグ中にカーソルを移動できません");
+            }
+            Thread.Sleep(20);
+        }
+        finally
+        {
+            mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(50);
+            keybd_event(modifier, 0, KEYUP, UIntPtr.Zero);
+        }
+    }
+
     // ホットキーの窓にRestart Managerと同じ終了メッセージを送る.
     public static void SendEndSession(int pid, bool confirmed)
     {
@@ -95,6 +125,13 @@ public static class E2E
         uint owner;
         GetWindowThreadProcessId(window, out owner);
         return owner == pid ? window : IntPtr.Zero;
+    }
+
+    public static RECT WindowBounds(IntPtr h)
+    {
+        RECT bounds;
+        if (!GetWindowRect(h, out bounds)) throw new InvalidOperationException("窓の位置を取得できません");
+        return bounds;
     }
 
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -149,7 +186,7 @@ public static class E2E
 }
 "@
 
-$VK = @{ Enter = 0x0D; Esc = 0x1B; Ctrl = 0x11; F12 = 0x7B; A = 0x41; E = 0x45; Q = 0x51; W = 0x57; One = 0x31; F2 = 0x71 }
+$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; F12 = 0x7B; A = 0x41; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
 $cfgDir = Join-Path $env:APPDATA "Wakudori"
 $shots = Join-Path ([IO.Path]::GetTempPath()) ("wakudori-e2e-" + [Guid]::NewGuid().ToString("N"))
 $screens = $env:E2E_SCREENS
@@ -389,27 +426,68 @@ try {
     }
     Reset-Screens "1b"
 
-    # 1. Eではファイルを作らず編集の窓を開く. 撮影キーでは閉じず, Escで閉じる.
-    $n = Get-Shots
-    $selected = Open-Selection
-    Check "1c 選択画面が開く" $selected
-    if ($selected) {
+    # 1c. 編集を開く, 変更を破棄せずに戻る, 保存して閉じる.
+    Invoke-Case "1c" {
+        $n = Get-Shots
+        Check "1c 選択画面が開く" (Open-Selection) -Required
+        Check "1c STAでクリップボードを確認できる" (
+            [Threading.Thread]::CurrentThread.GetApartmentState() -eq [Threading.ApartmentState]::STA) -Required
+        # 前の撮影でコピーした画像を拾わないようにする.
+        [System.Windows.Forms.Clipboard]::Clear()
         [E2E]::Press($VK.E)
-        $editing = Wait-Until { Test-Edit -Foreground }
-        Check "1c Eで編集の窓が開く" $editing
-        if ($editing) {
-            Check "1c Eではファイルに保存しない" ((Get-Shots) -eq $n)
-            [E2E]::Press($VK.A)
-            $editing = -not (Wait-Until { -not (Test-Edit -Foreground) } 500)
-            Check "1c 撮影キーでは編集の窓を閉じない" $editing
-            if ($editing) {
-                [E2E]::Press($VK.Esc)
-                Check "1c Escで編集の窓が閉じる" (Wait-Until { -not (Test-Edit) })
-            }
-            Check "1c 編集の窓を閉じてもファイルに保存しない" ((Get-Shots) -eq $n)
-        }
-    }
-    Reset-Screens "1c"
+        Check "1c Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
+        Check "1c Eではファイルに保存しない" ((Get-Shots) -eq $n)
+        Check "1c Eでクリップボードに画像をコピーする" (
+            Wait-Until { [System.Windows.Forms.Clipboard]::ContainsImage() })
+        Save-Screen "1c-open"
+
+        [E2E]::Press($VK.A)
+        Check "1c 撮影キーを押しても編集の窓に留まり保存しない" (-not (Wait-Until {
+            -not (Test-Edit -Foreground) -or (Get-Shots) -ne $n
+        } 500)) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1c 書き込みがなければEscで確かめずに閉じる" (
+            Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+        Check "1c 編集の窓を閉じてもファイルに保存しない" ((Get-Shots) -eq $n)
+
+        Check "1c 選択画面を開き直す" (Open-Selection) -Required
+        [E2E]::Press($VK.E)
+        Check "1c Eで編集の窓を開き直す" (Wait-Until { Test-Edit -Foreground }) -Required
+        # 窓の中央から左上40pxと右下40pxの位置を結ぶ.
+        $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        $x = [int](($bounds.Left + $bounds.Right) / 2)
+        $y = [int](($bounds.Top + $bounds.Bottom) / 2)
+        [E2E]::Drag(($x - 40), ($y - 40), ($x + 40), ($y + 40), $VK.Shift)
+        Save-Screen "1c-drawn"
+
+        [E2E]::Press($VK.Esc)
+        Check "1c 最初のEscでは編集の窓に留まる" (-not (Wait-Until {
+            (Test-Notice) -or -not (Test-Edit -Foreground)
+        } 500)) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1c 次のEscで閉じるか確かめるお知らせが出る" (Wait-Until { Test-Notice -Foreground }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1c お知らせをEscで取りやめると編集の窓に戻る" (
+            Wait-Until { -not (Test-Notice) -and (Test-Edit -Foreground) }) -Required
+
+        $beforeSave = @(Get-ChildItem $shots -Filter *.png -Name)
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        Check "1c Ctrl+SでPNGが1つ増える" (
+            Wait-Until { (Get-Shots) -eq $n + 1 -and (Test-Edit -Foreground) }) -Required
+        $savedPng = Get-ChildItem $shots -Filter *.png | Where-Object { $_.Name -notin $beforeSave }
+        $captureLog = Join-Path $cfgDir "captures.log"
+        $savedRecord = "`t" + $savedPng.FullName
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        # 同じパスに2回保存した記録があれば, 2回目のキーでも保存が行われたと分かる.
+        Check "1c 2回目のCtrl+Sで同じPNGを上書きする" (Wait-Until {
+            if ((Get-Shots) -ne $n + 1) { return $false }
+            $records = @(Get-Content -LiteralPath $captureLog | Where-Object { $_.EndsWith($savedRecord) })
+            $records.Count -eq 2 -and (Test-Edit -Foreground)
+        }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1c 保存後に変更がなければEscで確かめずに閉じる" (
+            Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+    } ([ref]$false)
 
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない
     Write-Settings "q"
