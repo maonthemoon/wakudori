@@ -17,17 +17,20 @@ namespace Wakudori
             get { return Path != null || copied; }
         }
 
-        // copyがnullなら, クリップボードには出さない
+        // saveやcopyがnullなら, その出し先は省く
         public static OutputSteps Run(Func<string> save, Action copy)
         {
             OutputSteps r = new OutputSteps();
-            try
+            if (save != null)
             {
-                r.Path = save();
-            }
-            catch (Exception ex)
-            {
-                r.SaveError = ex;
+                try
+                {
+                    r.Path = save();
+                }
+                catch (Exception ex)
+                {
+                    r.SaveError = ex;
+                }
             }
             if (copy == null) return r;
             try

@@ -167,15 +167,15 @@ function Write-Settings([string]$captureKey, [string]$saveDir = $shots) {
 }
 
 function Get-Wins { @([E2E]::Windows($script:proc.Id)) }
-# 画面全体を覆う窓(選択画面か書き込みの画面). 名前で分ける
+# 選択画面と編集の窓を名前で分ける
 function Test-Overlay([switch]$Foreground) {
     [bool](Get-Wins | Where-Object {
         $_ -match '^Wakudori\|(\d+)x' -and [int]$Matches[1] -ge 640 -and (-not $Foreground -or $_.EndsWith('|*'))
     })
 }
-function Test-Mark([switch]$Foreground) {
+function Test-Edit([switch]$Foreground) {
     [bool](Get-Wins | Where-Object {
-        $_ -like 'Wakudori - 書き込み|*' -and (-not $Foreground -or $_.EndsWith('|*'))
+        $_ -like 'Wakudori - 編集|*' -and (-not $Foreground -or $_.EndsWith('|*'))
     })
 }
 # お知らせ(小さな窓)
@@ -186,8 +186,7 @@ function Test-Notice([switch]$Foreground) {
 }
 function Test-Watch { [bool](Get-Wins | Where-Object { $_ -like 'Wakudori - 見張り中|*' }) }
 function Test-WatchDone { [bool](Get-Wins | Where-Object { $_ -like 'Wakudori - 見張りを終えました|*' }) }
-function Get-Shots { @(Get-ChildItem $shots -Filter *.png | Where-Object { $_.Name -notlike '*_edit.png' }).Count }
-function Get-Edits { @(Get-ChildItem $shots -Filter *_edit.png).Count }
+function Get-Shots { @(Get-ChildItem $shots -Filter *.png).Count }
 
 function Wait-Until([scriptblock]$cond, [int]$ms = 10000) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -390,18 +389,24 @@ try {
     }
     Reset-Screens "1b"
 
-    # 1. 書き込みの画面: Aで完了(書いていないので_edit.pngはできない)
+    # 1. Eではファイルを作らず編集の窓を開く. 撮影キーでは閉じず, Escで閉じる.
     $n = Get-Shots
     $selected = Open-Selection
     Check "1c 選択画面が開く" $selected
     if ($selected) {
         [E2E]::Press($VK.E)
-        $mark = (Wait-Until { (Get-Shots) -eq $n + 1 }) -and (Wait-Until { Test-Mark -Foreground })
-        Check "1c Eで撮って書き込みの画面が開く" $mark
-        if ($mark) {
+        $editing = Wait-Until { Test-Edit -Foreground }
+        Check "1c Eで編集の窓が開く" $editing
+        if ($editing) {
+            Check "1c Eではファイルに保存しない" ((Get-Shots) -eq $n)
             [E2E]::Press($VK.A)
-            Check "1c Aで書き込みの画面が閉じる" (Wait-Until { -not (Test-Mark) })
-            Check "1c 書いていなければ_edit.pngはできない" ((Get-Edits) -eq 0)
+            $editing = -not (Wait-Until { -not (Test-Edit -Foreground) } 500)
+            Check "1c 撮影キーでは編集の窓を閉じない" $editing
+            if ($editing) {
+                [E2E]::Press($VK.Esc)
+                Check "1c Escで編集の窓が閉じる" (Wait-Until { -not (Test-Edit) })
+            }
+            Check "1c 編集の窓を閉じてもファイルに保存しない" ((Get-Shots) -eq $n)
         }
     }
     Reset-Screens "1c"

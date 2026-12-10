@@ -559,21 +559,26 @@ namespace Wakudori
             Bitmap bmp = live ? CaptureOutput.CaptureScreen(frame) : CropFrozen(frame);
             try
             {
-                // D1: ファイルとクリップボードの両方に出す. 片方が失敗しても, もう片方には出す. D4: 成功の通知は出さない.
-                // 書き込むときは, 隠す前の画像がクリップボードの履歴に残らないよう, 書き終えたときに出す.
+                // 編集するときはクリップボードにだけ出す. 通常の撮影ではファイルにも出す.
                 Bitmap image = bmp;
-                Action copy = null;
-                if (!edit) copy = delegate { CaptureOutput.CopyToClipboard(image); };
-                OutputSteps result = OutputSteps.Run(
-                    delegate { return CaptureOutput.SavePng(image, saveDir, regionName, now); }, copy);
+                Func<string> save = null;
+                if (!edit) save = delegate { return CaptureOutput.SavePng(image, saveDir, regionName, now); };
+                OutputSteps result = OutputSteps.Run(save, delegate { CaptureOutput.CopyToClipboard(image); });
                 if (saveLast && result.AnyDone) SaveLast(frame);
                 if (result.Heading != null) Notice.Show(result.Heading, result.Body, NoticeKind.Error);
-                if (edit && result.Path != null)
+                if (edit)
                 {
-                    Rectangle monitor = MonitorOf(frame);
-                    MarkForm form = new MarkForm(bmp, frame, monitor, Program.GetMonitorDpi(monitor) / 96f, result.Path, captureKey);
+                    EditForm form = new EditForm(bmp, now, regionName, saveDir, MonitorOf(frame));
                     bmp = null; // 書き込みの画面が破棄する
-                    form.Show();
+                    try
+                    {
+                        form.Show();
+                    }
+                    catch
+                    {
+                        form.Dispose();
+                        throw;
+                    }
                 }
             }
             finally

@@ -1,0 +1,381 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace Wakudori
+{
+    // 撮った画像と書き込みを持つ窓. 画像はこの窓を閉じたときに破棄する.
+    internal sealed partial class EditForm : ThemedForm
+    {
+        private const int WM_NCHITTEST = 0x0084;
+        private const int HTCLIENT = 1;
+        private const int HTCAPTION = 2;
+        private const int HandleSize96 = 8;
+
+        private enum DragKind { None, Pan, Move, Resize, Pen, Shape, Hide }
+
+        private readonly Bitmap original;
+        private readonly EditDoc doc;
+        private readonly EditView view;
+        private readonly Rectangle toolbar;
+        private readonly Rectangle stage;
+
+        // 編集した画像を保存するときに使う, 撮影時点の情報.
+        private readonly DateTime capturedAt;
+        private readonly string regionName;
+        private readonly string saveDir;
+
+        private EditPartKind? tool; // nullは選択の道具
+        private DragKind drag;
+        private MouseButtons dragButton;
+        private Point dragScreenStart;
+        private Point dragScreenLast;
+        private PointF dragImageStart;
+        private EditHandle dragHandle;
+        private PointF dragHandleOrigin;
+        private EditPart dragOriginal;
+        private EditPart preview;
+        private int wheelDelta;
+        private bool confirmingClose;
+
+        public EditForm(Bitmap image, DateTime capturedAt, string regionName, string saveDir, Rectangle monitor)
+            : base(Program.GetMonitorDpi(monitor) / 96f, false)
+        {
+            this.capturedAt = capturedAt;
+            this.regionName = regionName;
+            this.saveDir = saveDir;
+
+            StartPosition = FormStartPosition.Manual;
+            TopMost = false;
+            MaximizeBox = false;
+            Text = "Wakudori - 編集";
+            BackColor = Theme.BgSubtle;
+            ImeMode = ImeMode.Disable;
+
+            int openWindows = 0;
+            foreach (Form form in Application.OpenForms)
+                if (form is EditForm) openWindows++;
+
+            Bounds = EditLayout.PlaceWindow(Screen.FromRectangle(monitor).WorkingArea, openWindows, UiScale);
+            int border = S(12);
+            toolbar = new Rectangle(border, border, ClientSize.Width - border * 2, S(44));
+            stage = Rectangle.FromLTRB(toolbar.Left, toolbar.Bottom, toolbar.Right, ClientSize.Height - border);
+            doc = new EditDoc(image.Size, UiScale);
+            view = new EditView(stage, image.Size);
+            BuildToolbar();
+            original = image;
+        }
+
+        public bool HasUnsavedChanges { get { return doc.Dirty; } }
+
+        protected override void OnShown(EventArgs e)
+        {
+            BringToFront();
+            base.OnShown(e); // ThemedFormがActivateする
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeMethods.WM_DPICHANGED)
+            {
+                m.Result = IntPtr.Zero; // 開いたときの物理ピクセルで位置と大きさを扱う
+                return;
+            }
+
+            base.WndProc(ref m);
+            if (m.Msg != WM_NCHITTEST || m.Result != new IntPtr(HTCLIENT)) return;
+
+            long pos = m.LParam.ToInt64();
+            Point p = PointToClient(new Point(unchecked((short)pos), unchecked((short)(pos >> 16))));
+            if (!stage.Contains(p) && GetChildAtPoint(p) == null)
+                m.Result = new IntPtr(HTCAPTION);
+        }
+
+        private void SelectTool(EditPartKind? kind)
+        {
+            tool = kind;
+            if (kind.HasValue) doc.Select(null);
+            Redraw();
+        }
+
+        private void SelectColor(int index)
+        {
+            doc.SetColor(EditDefaults.Colors[index]);
+            Redraw();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (drag != DragKind.None || !stage.Contains(e.Location)) return;
+
+            PointF p = view.ToImage(e.Location);
+            if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && SpaceDown))
+            {
+                drag = DragKind.Pan;
+            }
+            else if (e.Button == MouseButtons.Left)
+            {
+                dragHandle = tool.HasValue ? EditHandle.None : HandleAt(p);
+                if (dragHandle != EditHandle.None)
+                {
+                    foreach (EditHandlePoint handle in doc.HandlesOf())
+                        if (handle.Handle == dragHandle) dragHandleOrigin = handle.Position;
+                    drag = DragKind.Resize;
+                }
+                else if (ShiftDown)
+                {
+                    drag = DragKind.Hide;
+                }
+                else if (!tool.HasValue)
+                {
+                    doc.Select(PartAt(p));
+                    Redraw();
+                    if (doc.Selected != null) drag = DragKind.Move;
+                }
+                else if (tool == EditPartKind.Pen)
+                {
+                    drag = DragKind.Pen;
+                    preview = EditPart.CreatePen(p, doc.Defaults);
+                }
+                else if (tool != EditPartKind.Text)
+                {
+                    drag = DragKind.Shape;
+                }
+            }
+
+            if (drag == DragKind.None) return;
+            if (drag == DragKind.Move || drag == DragKind.Resize)
+            {
+                dragOriginal = doc.Selected.Clone();
+                doc.BeginChange();
+            }
+            dragButton = e.Button;
+            dragScreenStart = dragScreenLast = e.Location;
+            dragImageStart = p;
+            Capture = true;
+            UpdateCursor(e.Location);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (drag != DragKind.None) UpdateDrag(e.Location);
+            UpdateCursor(e.Location);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (drag == DragKind.None || e.Button != dragButton) return;
+
+            if (e.Location != dragScreenStart || e.Location != dragScreenLast) UpdateDrag(e.Location);
+            if (preview != null)
+            {
+                doc.Add(preview);
+                if (drag != DragKind.Pen) tool = null;
+            }
+            EndDrag();
+            UpdateCursor(e.Location);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && drag != DragKind.None) EndDrag();
+        }
+
+        private void UpdateDrag(Point location)
+        {
+            PointF p = view.ToImage(location);
+            switch (drag)
+            {
+                case DragKind.Pan:
+                    view.Pan(location.X - dragScreenLast.X, location.Y - dragScreenLast.Y);
+                    break;
+                case DragKind.Move:
+                    doc.MoveSelected(dragOriginal, p.X - dragImageStart.X, p.Y - dragImageStart.Y);
+                    break;
+                case DragKind.Resize:
+                    if (location == dragScreenStart && location == dragScreenLast) return;
+                    // つまみの端を押しても, つまみの中心がカーソル位置に飛ばないようにする.
+                    PointF target = new PointF(dragHandleOrigin.X + p.X - dragImageStart.X,
+                        dragHandleOrigin.Y + p.Y - dragImageStart.Y);
+                    doc.ResizeSelected(dragOriginal, dragHandle, target, ShiftDown);
+                    break;
+                case DragKind.Pen:
+                    preview.AddPoint(p);
+                    break;
+                case DragKind.Shape:
+                    preview = EditPart.FromDrag(tool.Value, ClampToImage(dragImageStart),
+                        ClampToImage(p), doc.Defaults, ShiftDown);
+                    break;
+                case DragKind.Hide:
+                    preview = EditPart.FromDrag(EditPartKind.Rect, ClampToImage(dragImageStart),
+                        ClampToImage(p), doc.Defaults, true, true);
+                    break;
+            }
+            dragScreenLast = location;
+            Invalidate(stage);
+        }
+
+        private void EndDrag()
+        {
+            drag = DragKind.None;
+            dragOriginal = null;
+            preview = null;
+            doc.EndChange();
+            if (Capture) Capture = false;
+            Redraw();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (drag != DragKind.None || !stage.Contains(e.Location)) return;
+            wheelDelta += e.Delta;
+            int step = SystemInformation.MouseWheelScrollDelta;
+            int steps = wheelDelta / step;
+            wheelDelta %= step;
+            view.Zoom(e.Location, steps);
+            Invalidate(stage);
+            UpdateCursor(e.Location);
+        }
+
+        private PointF ClampToImage(PointF p)
+        {
+            return new PointF(Math.Max(0, Math.Min(doc.ImageSize.Width, p.X)),
+                Math.Max(0, Math.Min(doc.ImageSize.Height, p.Y)));
+        }
+
+        private EditHandle HandleAt(PointF p)
+        {
+            return doc.HandleAt(p, HandleSize96 * UiScale / (2 * view.Scale));
+        }
+
+        private EditPart PartAt(PointF p)
+        {
+            if (p.X < 0 || p.Y < 0 || p.X > doc.ImageSize.Width || p.Y > doc.ImageSize.Height) return null;
+            return doc.HitTest(p, 4 * UiScale / view.Scale);
+        }
+
+        private static bool ShiftDown { get { return (ModifierKeys & Keys.Shift) != 0; } }
+        private static bool SpaceDown { get { return NativeMethods.GetKeyState((int)Keys.Space) < 0; } }
+
+        private void UpdateCursor(Point location)
+        {
+            Cursor cursor = Cursors.Default;
+            if (drag == DragKind.Pan || drag == DragKind.Move)
+                cursor = Cursors.SizeAll;
+            else if (drag == DragKind.Resize)
+                cursor = ResizeCursor(dragHandle);
+            else if (drag != DragKind.None)
+                cursor = Cursors.Cross;
+            else if (stage.Contains(location))
+            {
+                PointF p = view.ToImage(location);
+                EditHandle handle = tool.HasValue ? EditHandle.None : HandleAt(p);
+                if (SpaceDown) cursor = Cursors.SizeAll;
+                else if (handle != EditHandle.None) cursor = ResizeCursor(handle);
+                else if (tool.HasValue || ShiftDown) cursor = Cursors.Cross;
+                else if (PartAt(p) != null) cursor = Cursors.SizeAll;
+            }
+            Cursor = cursor;
+        }
+
+        private Cursor ResizeCursor(EditHandle handle)
+        {
+            switch (handle)
+            {
+                case EditHandle.TopLeft:
+                case EditHandle.BottomRight: return Cursors.SizeNWSE;
+                case EditHandle.TopRight:
+                case EditHandle.BottomLeft: return Cursors.SizeNESW;
+                case EditHandle.Left:
+                case EditHandle.Right: return Cursors.SizeWE;
+                case EditHandle.Top:
+                case EditHandle.Bottom: return Cursors.SizeNS;
+                default:
+                    EditPart part = doc.Selected;
+                    float dx = part.End.X - part.Start.X, dy = part.End.Y - part.Start.Y;
+                    const float tan22 = 0.414214f;
+                    if (Math.Abs(dy) <= Math.Abs(dx) * tan22) return Cursors.SizeWE;
+                    if (Math.Abs(dx) <= Math.Abs(dy) * tan22) return Cursors.SizeNS;
+                    return (dx > 0) == (dy > 0) ? Cursors.SizeNWSE : Cursors.SizeNESW;
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape)
+            {
+                if (drag != DragKind.None) EndDrag();
+                if (doc.Selected == null) Close();
+                else
+                {
+                    doc.Select(null);
+                    Redraw();
+                }
+                return true;
+            }
+
+            int index = -1;
+            if (keyData >= Keys.D1 && keyData <= Keys.D7) index = keyData - Keys.D1;
+            else if (keyData >= Keys.NumPad1 && keyData <= Keys.NumPad7) index = keyData - Keys.NumPad1;
+            if (index >= 0)
+            {
+                if (drag == DragKind.None) SelectColor(index);
+                return true;
+            }
+
+            switch (keyData)
+            {
+                case Keys.Control | Keys.Z:
+                    if (drag == DragKind.None && doc.Undo()) Redraw();
+                    return true;
+                case Keys.Control | Keys.Y:
+                    if (drag == DragKind.None && doc.Redo()) Redraw();
+                    return true;
+                case Keys.Control | Keys.Shift | Keys.Z:
+                    if (drag == DragKind.None && doc.Redo()) Redraw();
+                    return true;
+                case Keys.Delete:
+                    if (drag == DragKind.None && doc.DeleteSelected()) Redraw();
+                    return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (e.Cancel || e.CloseReason != CloseReason.UserClosing || !HasUnsavedChanges) return;
+
+            if (confirmingClose)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            confirmingClose = true;
+            try
+            {
+                e.Cancel = !Notice.Confirm(this, "書き込みを保存していません",
+                    "保存かコピーの後に変えた書き込みがあります. 閉じると消えます.", "閉じる");
+            }
+            finally
+            {
+                confirmingClose = false;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                toolbarTips.Dispose();
+                if (original != null) original.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

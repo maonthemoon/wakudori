@@ -48,9 +48,6 @@ internal static class Program
         Eq("first watch PNG", "001.png", FileNaming.BuildWatchFileName(1));
         Eq("four-digit watch PNG", "1000.png", FileNaming.BuildWatchFileName(1000));
 
-        Eq("edit name", "20261120_090507_会議_edit.png", FileNaming.BuildEditName(System.IO.Path.Combine("d", "20261120_090507_会議.png")));
-        Eq("edit name with dot", "20261120_090507_v1.2_2_edit.png", FileNaming.BuildEditName("20261120_090507_v1.2_2.png"));
-
         // 片方が失敗しても, もう片方は試す
         bool copied = false;
         OutputSteps r = OutputSteps.Run(() => "a.png", () => { copied = true; });
@@ -68,6 +65,11 @@ internal static class Program
         Eq("both fail", "False 保存もコピーもできませんでした disk\r\nclip", r.AnyDone + " " + r.Heading + " " + r.Body);
         r = OutputSteps.Run(() => { throw new Exception("disk"); }, null);
         Eq("no copy, save fails", "False 画像を保存できませんでした disk", r.AnyDone + " " + r.Heading + " " + r.Body);
+        copied = false;
+        r = OutputSteps.Run(null, () => { copied = true; });
+        Eq("copy only", "True True - -", copied + " " + r.AnyDone + " " + (r.Path ?? "-") + " " + (r.Heading ?? "-"));
+        r = OutputSteps.Run(null, () => { throw new Exception("clip"); });
+        Eq("copy only fails", "False クリップボードに入れられませんでした clip", r.AnyDone + " " + r.Heading + " " + r.Body);
         string order = "";
         OutputSteps.Run(() => { order += "save "; return "a"; }, () => { order += "copy"; });
         Eq("file first", "save copy", order);

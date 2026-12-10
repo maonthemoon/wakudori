@@ -220,10 +220,15 @@ namespace Wakudori
         private readonly float scale;
 
         public ThemedForm()
-        {
             // 開く場所(カーソルのあるモニター)の拡大率で大きさを決める. hikidashiの設定画面と同じ.
             // DeviceDpiはWindows全体の値なので, 拡大率の違うモニターで開くと小さくなる
-            scale = Program.GetMonitorDpi(new Rectangle(Cursor.Position, new Size(1, 1))) / 96f;
+            : this(Program.GetMonitorDpi(new Rectangle(Cursor.Position, new Size(1, 1))) / 96f, true)
+        {
+        }
+
+        protected ThemedForm(float scale, bool dragAnywhere)
+        {
+            this.scale = scale;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
@@ -236,7 +241,7 @@ namespace Wakudori
             Text = "Wakudori";
             if (iconHandle == IntPtr.Zero) iconHandle = Theme.CreateAppIconHandle(32); // プロセスの終了まで使う
             Icon = Icon.FromHandle(iconHandle);
-            MouseDown += OnDragMouseDown;
+            if (dragAnywhere) MouseDown += OnDragMouseDown;
         }
 
         // 96 DPIのときを1とした, この画面の倍率

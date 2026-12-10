@@ -567,19 +567,19 @@ namespace Wakudori
         }
 
         // 書き込みの途中なら, 捨ててよいか確かめる. 終了してよければtrue
-        private bool ConfirmDiscardMarks()
+        private bool ConfirmDiscardEdits()
         {
             foreach (Form f in Application.OpenForms)
             {
-                MarkForm mark = f as MarkForm;
-                if (mark == null || !mark.HasUnsavedMarks) continue;
+                EditForm edit = f as EditForm;
+                if (edit == null || !edit.HasUnsavedChanges) continue;
                 bool dialogWasOpen = dialogOpen;
                 askingExit = true;
                 dialogOpen = true; // 確かめている間は, 選択画面を開かない
                 try
                 {
-                    return Notice.Confirm(mark, "書き込みを捨てて終了しますか?",
-                        "書き込みの途中の画像があります. 書き込む前の画像は, 保存フォルダーに残っています.", "終了する");
+                    return Notice.Confirm(edit, "書き込みを捨てて終了しますか?",
+                        "保存かコピーをしていない書き込みがあります.", "終了する");
                 }
                 finally
                 {
@@ -593,7 +593,7 @@ namespace Wakudori
         private void Exit()
         {
             if (exiting || askingExit || dialogOpen) return;
-            if (!ConfirmDiscardMarks()) return;
+            if (!ConfirmDiscardEdits()) return;
             Shutdown();
         }
 

@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace Wakudori
+{
+    internal sealed partial class EditForm
+    {
+        private const int ToolbarWidth96 = 604;
+
+        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Copy, Save, Close, Swatch }
+
+        private readonly ToolTip toolbarTips = new ToolTip();
+        private readonly List<BarButton> toolButtons = new List<BarButton>();
+        private readonly List<BarButton> swatches = new List<BarButton>();
+        private readonly List<Rectangle> separators = new List<Rectangle>();
+        private float toolbarScale;
+
+        private void BuildToolbar()
+        {
+            // 狭い作業領域でも右端の操作と色が重ならないように, 必要なときだけ帯を詰める.
+            toolbarScale = Math.Min(UiScale, toolbar.Width / (float)ToolbarWidth96);
+            int x = 6;
+            AddToolButton(ref x, BarIcon.Select, "選択", null);
+            AddToolButton(ref x, BarIcon.Pen, "ペン", EditPartKind.Pen);
+            AddToolButton(ref x, BarIcon.Rect, "四角", EditPartKind.Rect);
+            AddToolButton(ref x, BarIcon.Ellipse, "丸", EditPartKind.Ellipse);
+            AddToolButton(ref x, BarIcon.Triangle, "三角", EditPartKind.Triangle);
+            AddToolButton(ref x, BarIcon.Line, "線", EditPartKind.Line);
+            AddToolButton(ref x, BarIcon.Arrow, "矢印", EditPartKind.Arrow);
+            AddToolButton(ref x, BarIcon.Text, "文字", EditPartKind.Text);
+            AddSeparator(ref x);
+
+            string[] names = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
+            for (int i = 0; i < EditDefaults.Colors.Count; i++)
+            {
+                int index = i;
+                BarButton button = AddBarButton(BarIcon.Swatch, names[index], BarBounds(x, 26, 28),
+                    delegate { SelectColor(index); });
+                button.Swatch = EditDefaults.Colors[index];
+                swatches.Add(button);
+                x += 26;
+            }
+
+            AddSeparator(ref x);
+            AddBarButton(BarIcon.Width, "太さ", BarBounds(x, 28, 28), null);
+            AddBarButton(BarIcon.Fill, "塗り", BarBounds(x + 30, 28, 28), null);
+            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", BarBounds(-94, 28, 28), null);
+            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", BarBounds(-64, 28, 28), null);
+            AddBarButton(BarIcon.Close, "閉じる", BarBounds(-34, 28, 28), Close);
+            UpdateToolbar();
+        }
+
+        private Rectangle BarBounds(int x, int width, int height)
+        {
+            int anchor = x < 0 ? toolbar.Right : toolbar.Left;
+            int left = anchor + (int)Math.Round(x * toolbarScale);
+            int right = anchor + (int)Math.Round((x + width) * toolbarScale);
+            int h = Math.Max(1, (int)Math.Round(height * toolbarScale));
+            return new Rectangle(left, toolbar.Top + (toolbar.Height - h) / 2, Math.Max(1, right - left), h);
+        }
+
+        private void AddSeparator(ref int x)
+        {
+            separators.Add(BarBounds(x + 4, 1, 22));
+            x += 11;
+        }
+
+        private void AddToolButton(ref int x, BarIcon icon, string title, EditPartKind? kind)
+        {
+            BarButton button = AddBarButton(icon, title, BarBounds(x, 28, 28), delegate { SelectTool(kind); });
+            button.Tag = kind;
+            toolButtons.Add(button);
+            x += 30;
+        }
+
+        private BarButton AddBarButton(BarIcon icon, string title, Rectangle bounds, Action action)
+        {
+            BarButton button = new BarButton(icon, toolbarScale) { Bounds = bounds, AccessibleName = title };
+            if (action != null)
+                button.MouseClick += delegate(object sender, MouseEventArgs e)
+                {
+                    if (e.Button == MouseButtons.Left) action();
+                };
+            Controls.Add(button);
+            toolbarTips.SetToolTip(button, title);
+            return button;
+        }
+
+        private void UpdateToolbar()
+        {
+            foreach (BarButton button in toolButtons)
+                button.Active = (EditPartKind?)button.Tag == tool;
+
+            EditPart selected = doc.Selected;
+            Color color = selected == null ? doc.Defaults.Color :
+                selected.Color.IsEmpty ? selected.FillColor : selected.Color;
+            foreach (BarButton button in swatches)
+                button.Active = button.Swatch == color ||
+                    (button.Swatch == EditDefaults.Colors[5] && color.ToArgb() == Color.Black.ToArgb());
+        }
+
+        private void DrawToolbar(Graphics g)
+        {
+            using (SolidBrush bg = new SolidBrush(Theme.Bg)) g.FillRectangle(bg, toolbar);
+            using (SolidBrush line = new SolidBrush(Theme.Border))
+                foreach (Rectangle separator in separators) g.FillRectangle(line, separator);
+        }
+
+        private sealed class BarButton : Control
+        {
+            private readonly BarIcon icon;
+            private readonly float scale;
+            private bool active;
+
+            public Color Swatch { get; set; }
+
+            public bool Active
+            {
+                get { return active; }
+                set
+                {
+                    if (active == value) return;
+                    active = value;
+                    Invalidate();
+                }
+            }
+
+            public BarButton(BarIcon icon, float scale)
+            {
+                this.icon = icon;
+                this.scale = scale;
+                BackColor = Theme.Bg;
+                Cursor = Cursors.Default;
+                TabStop = false;
+                SetStyle(ControlStyles.Selectable | ControlStyles.StandardDoubleClick, false);
+                SetStyle(ControlStyles.StandardClick, true);
+                DoubleBuffered = true;
+                AccessibleRole = AccessibleRole.PushButton;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                if (icon == BarIcon.Swatch)
+                {
+                    DrawSwatch(g);
+                    return;
+                }
+
+                if (Active)
+                    using (GraphicsPath bg = Theme.RoundedRect(ClientRectangle, 6 * scale))
+                    using (SolidBrush muted = new SolidBrush(Theme.BgMuted))
+                    using (SolidBrush accent = new SolidBrush(Theme.Accent))
+                    {
+                        g.FillPath(muted, bg);
+                        GraphicsState clip = g.Save();
+                        g.SetClip(bg, CombineMode.Intersect);
+                        g.FillRectangle(accent, 0, Height - 2 * scale, Width, 2 * scale);
+                        g.Restore(clip);
+                    }
+
+                GraphicsState state = g.Save();
+                g.TranslateTransform((Width - 16 * scale) / 2, (Height - 16 * scale) / 2);
+                g.ScaleTransform(scale, scale);
+                DrawIcon(g, icon);
+                g.Restore(state);
+            }
+
+            private void DrawSwatch(Graphics g)
+            {
+                float d = 18 * scale;
+                RectangleF circle = new RectangleF((Width - d) / 2, (Height - d) / 2, d, d);
+                using (SolidBrush color = new SolidBrush(Swatch)) g.FillEllipse(color, circle);
+                using (Pen border = new Pen(Theme.Border, scale))
+                    g.DrawEllipse(border, RectangleF.Inflate(circle, -scale / 2, -scale / 2));
+
+                if (Active)
+                    using (Pen ring = new Pen(Theme.Text, 1.5f * scale))
+                        g.DrawEllipse(ring, RectangleF.Inflate(circle, 2.75f * scale, 2.75f * scale));
+            }
+        }
+
+        // モックの16×16のSVGと同じ座標でアイコンを描く.
+        private static void DrawIcon(Graphics g, BarIcon icon)
+        {
+            using (GraphicsPath path = new GraphicsPath())
+            using (SolidBrush ink = new SolidBrush(Theme.Text))
+            using (Pen pen = new Pen(Theme.Text, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                switch (icon)
+                {
+                    case BarIcon.Select:
+                        path.AddPolygon(new[]
+                        {
+                            new PointF(4, 2), new PointF(4, 13), new PointF(7, 10), new PointF(9.5f, 14.5f),
+                            new PointF(11, 13.8f), new PointF(8.6f, 9.4f), new PointF(12.5f, 9.4f)
+                        });
+                        g.FillPath(ink, path);
+                        return;
+                    case BarIcon.Pen:
+                        path.AddPolygon(new[] { new Point(3, 13), new Point(4, 10), new Point(11, 3), new Point(13, 5), new Point(6, 12) });
+                        break;
+                    case BarIcon.Rect:
+                        path.AddRectangle(new RectangleF(2.5f, 3.5f, 11, 9));
+                        break;
+                    case BarIcon.Ellipse:
+                        path.AddEllipse(2.5f, 3.5f, 11, 9);
+                        break;
+                    case BarIcon.Triangle:
+                        path.AddPolygon(new[] { new PointF(8, 3), new PointF(13.5f, 13), new PointF(2.5f, 13) });
+                        break;
+                    case BarIcon.Line:
+                        path.AddLine(3, 13, 13, 3);
+                        break;
+                    case BarIcon.Arrow:
+                        path.AddLine(3, 13, 13, 3);
+                        path.StartFigure();
+                        path.AddLines(new[] { new Point(7, 3), new Point(13, 3), new Point(13, 9) });
+                        break;
+                    case BarIcon.Text:
+                        path.AddPolygon(new[]
+                        {
+                            new PointF(3.5f, 13), new PointF(6.8f, 4), new PointF(9.2f, 4), new PointF(12.5f, 13),
+                            new PointF(10.4f, 13), new PointF(9.7f, 11), new PointF(6.3f, 11), new PointF(5.6f, 13)
+                        });
+                        path.AddPolygon(new[] { new PointF(8, 6), new PointF(9.1f, 9.3f), new PointF(6.9f, 9.3f) });
+                        g.FillPath(ink, path);
+                        return;
+                    case BarIcon.Width:
+                        float[] heights = { 4, 8, 12.5f };
+                        for (int i = 0; i < heights.Length; i++)
+                        {
+                            path.Reset();
+                            path.AddLine(2, heights[i], 14, heights[i]);
+                            pen.Width = i + 1;
+                            g.DrawPath(pen, path);
+                        }
+                        return;
+                    case BarIcon.Fill:
+                        using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(3, 3, 10, 10), 1.5f))
+                        using (SolidBrush fill = new SolidBrush(Color.FromArgb(89, Theme.Text)))
+                        {
+                            g.FillPath(fill, rect);
+                            g.DrawPath(pen, rect);
+                        }
+                        return;
+                    case BarIcon.Copy:
+                        using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(5.5f, 5.5f, 8, 8.5f), 1))
+                            g.DrawPath(pen, rect);
+                        path.AddLine(3, 10.5f, 3, 3);
+                        path.AddArc(3, 2, 2, 2, 180, 90);
+                        path.AddLine(4, 2, 10.5f, 2);
+                        break;
+                    case BarIcon.Save:
+                        path.AddLine(8, 2, 8, 10);
+                        path.StartFigure();
+                        path.AddLines(new[] { new PointF(4.5f, 6.5f), new PointF(8, 10), new PointF(11.5f, 6.5f) });
+                        path.StartFigure();
+                        path.AddLine(3, 13.5f, 13, 13.5f);
+                        break;
+                    case BarIcon.Close:
+                        path.AddLine(4, 4, 12, 12);
+                        path.StartFigure();
+                        path.AddLine(12, 4, 4, 12);
+                        break;
+                }
+                g.DrawPath(pen, path);
+            }
+        }
+    }
+}

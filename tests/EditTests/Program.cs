@@ -84,6 +84,10 @@ internal static class Program
         Check(doc.HitTest(new PointF(22, 68), 1) == line && doc.HitTest(new PointF(25, 65), 1) == null &&
             doc.HitTest(new PointF(32, 82), 1) == line && doc.HitTest(new PointF(33, 83), 1) == null,
             "line hits by distance to the segment and its endpoints");
+
+        EditPart arrow = EditPart.FromDrag(EditPartKind.Arrow, new PointF(10, 10), new PointF(40, 10), doc.Defaults, false);
+        Check(arrow.HitTest(new PointF(31, 14), 0), "arrow head interior is selectable beyond its shaft");
+        Check(arrow.HitTest(new PointF(29.5f, 15), 1), "arrow head tolerance includes points near its base");
     }
 
     private static void Resizing()
@@ -291,6 +295,18 @@ internal static class Program
         Check(!doc.Dirty && doc.CanRedo, "selecting and releasing without movement leaves history and dirty state unchanged");
     }
 
+    private static void PenClickAndOutsidePoints()
+    {
+        EditDoc doc = new EditDoc(new Size(100, 100));
+        EditPart dot = EditPart.CreatePen(new PointF(50, 50), doc.Defaults);
+        Check(doc.Add(dot) && doc.Undo() && doc.Parts.Count == 0 && doc.Redo() && doc.Parts.Count == 1,
+            "a one point pen click is one undoable part");
+        EditPart pen = EditPart.CreatePen(new PointF(10, -12), doc.Defaults);
+        pen.AddPoint(new PointF(90, -12));
+        Check(pen.Points.Count == 2 && pen.Points[0].Y == -12 && pen.Points[1].Y == -12,
+            "pen points outside the image are retained without clamping");
+    }
+
     private static int Main()
     {
         Placement();
@@ -301,6 +317,7 @@ internal static class Program
         StylesAndText();
         ViewAndWindow();
         ClickDoesNotChangeHistory();
+        PenClickAndOutsidePoints();
         Console.WriteLine(fail == 0 ? "ALL PASS" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
     }

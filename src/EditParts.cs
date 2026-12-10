@@ -170,6 +170,21 @@ namespace Wakudori
             };
         }
 
+        // 矢印の塗りつぶし先端. 描画と当たり判定で同じ座標を使う.
+        public PointF[] ArrowHeadPoints()
+        {
+            float dx = End.X - Start.X, dy = End.Y - Start.Y;
+            float length = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (length == 0) return new[] { End, End, End };
+            float head = Math.Max(StrokeWidth * 3, 10);
+            float ux = dx / length, uy = dy / length;
+            PointF foot = new PointF(End.X - ux * head, End.Y - uy * head);
+            float wing = head / 2;
+            return new[] { End,
+                new PointF(foot.X - uy * wing, foot.Y + ux * wing),
+                new PointF(foot.X + uy * wing, foot.Y - ux * wing) };
+        }
+
         public bool HitTest(PointF p, float tolerance)
         {
             if (Kind == EditPartKind.Pen) return false;
@@ -177,10 +192,21 @@ namespace Wakudori
 
             bool filled = IsShape && !FillColor.IsEmpty;
             if (!filled && Color.IsEmpty) return false;
-            float reach = filled ? 0 : StrokeWidth / 2 + tolerance;
+            float hitReach = filled ? 0 : StrokeWidth / 2 + tolerance;
+            float reach = hitReach;
+            if (Kind == EditPartKind.Arrow) reach += Math.Max(StrokeWidth * 3, 10);
             if (!Contains(RectangleF.Inflate(Bounds, reach, reach), p)) return false;
-            double limit = (double)reach * reach;
+            double limit = (double)hitReach * hitReach;
 
+            if (Kind == EditPartKind.Arrow)
+            {
+                PointF[] head = ArrowHeadPoints();
+                return SegmentDistanceSquared(p, Start, End) <= limit ||
+                    PointInTriangle(p, head, tolerance) ||
+                    SegmentDistanceSquared(p, head[0], head[1]) <= (double)tolerance * tolerance ||
+                    SegmentDistanceSquared(p, head[1], head[2]) <= (double)tolerance * tolerance ||
+                    SegmentDistanceSquared(p, head[2], head[0]) <= (double)tolerance * tolerance;
+            }
             if (IsSegment) return SegmentDistanceSquared(p, Start, End) <= limit;
             if (Kind == EditPartKind.Ellipse) return HitsEllipse(p, filled, limit);
             if (Kind == EditPartKind.Triangle)
@@ -323,6 +349,17 @@ namespace Wakudori
         private static double Cross(PointF a, PointF b, PointF p)
         {
             return ((double)b.X - a.X) * ((double)p.Y - a.Y) - ((double)b.Y - a.Y) * ((double)p.X - a.X);
+        }
+
+        private static bool PointInTriangle(PointF p, PointF[] v, float tolerance)
+        {
+            double a = Cross(v[0], v[1], p), b = Cross(v[1], v[2], p), c = Cross(v[2], v[0], p);
+            bool inside = (a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0);
+            if (inside) return true;
+            if (tolerance <= 0) return false;
+            double limit = (double)tolerance * tolerance;
+            return SegmentDistanceSquared(p, v[0], v[1]) <= limit ||
+                SegmentDistanceSquared(p, v[1], v[2]) <= limit || SegmentDistanceSquared(p, v[2], v[0]) <= limit;
         }
 
         private bool HitsEllipse(PointF p, bool filled, double limit)
