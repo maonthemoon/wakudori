@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Linq;
 
 namespace Wakudori
@@ -8,12 +9,27 @@ namespace Wakudori
     internal static class EditRender
     {
         // 書き込みを画像のピクセル座標で描く. 画像と表示倍率は呼び出し側で用意する.
-        public static void Draw(Graphics g, EditDoc doc)
+        public static void Draw(Graphics g, EditDoc doc, EditPart hidden = null)
         {
             GraphicsState state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            foreach (EditPart part in doc.Parts) DrawPart(g, part);
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            foreach (EditPart part in doc.Parts)
+                if (part != hidden) DrawPart(g, part);
             g.Restore(state);
+        }
+
+        public static SizeF MeasureText(Graphics g, string text, float size)
+        {
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            using (Font font = Theme.BodyBold(size))
+            using (StringFormat format = TextFormat())
+                return g.MeasureString(text, font, PointF.Empty, format);
+        }
+
+        private static StringFormat TextFormat()
+        {
+            return new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces);
         }
 
         internal static void DrawPart(Graphics g, EditPart part)
@@ -22,7 +38,14 @@ namespace Wakudori
             {
                 DrawShape(g, part);
             }
-            else if (part.Kind != EditPartKind.Text)
+            else if (part.Kind == EditPartKind.Text)
+            {
+                using (Font font = Theme.BodyBold(part.FontSize))
+                using (SolidBrush ink = new SolidBrush(part.Color))
+                using (StringFormat format = TextFormat())
+                    g.DrawString(part.Text, font, ink, part.Start, format);
+            }
+            else
             {
                 using (Pen pen = Stroke(part))
                 {

@@ -37,6 +37,10 @@ internal static class Program
         Eq("unique 2", System.IO.Path.Combine("d", "x_2.png"), p2);
         set.Add(p2);
         Eq("unique 3", System.IO.Path.Combine("d", "x_3.png"), FileNaming.UniquePath("d", "x.png", ex));
+        Eq("saved file identity matches", true.ToString(), SavedFileIdentity.Matches(true, 12, 34, 12, 34).ToString());
+        Eq("saved file identity detects different length", false.ToString(), SavedFileIdentity.Matches(true, 12, 34, 13, 34).ToString());
+        Eq("saved file identity detects different time", false.ToString(), SavedFileIdentity.Matches(true, 12, 34, 12, 35).ToString());
+        Eq("saved file identity detects missing file", false.ToString(), SavedFileIdentity.Matches(false, 12, 34, 12, 34).ToString());
 
         DateTime watchStart = new DateTime(2026, 11, 28, 10, 15, 0);
         string firstWatch = System.IO.Path.Combine("d", "見張り_20261128_101500");

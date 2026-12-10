@@ -103,10 +103,52 @@ internal static class Program
         CheckRecords("empty log has no records to forget", result.ToForget);
 
         CheckFileStates();
+        CheckLatestImageRecord(now, days);
         CheckFolderCleanup(now, days);
 
         Console.WriteLine(fail == 0 ? "ALL PASS" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
+    }
+
+    private static void CheckLatestImageRecord(DateTime now, int days)
+    {
+        DateTime capturedAt = now.AddDays(-days).ToLocalTime();
+        Func<string, int, CaptureFolderState?> unexpectedFolderRead = (path, _) => throw new InvalidOperationException(path);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("wakudori-overwrite-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "edited.png");
+            CaptureRecord original = new CaptureRecord(capturedAt, 1024, capturedAt.ToUniversalTime().Ticks, path);
+            CaptureRecord overwritten = new CaptureRecord(capturedAt, 2048, now.Ticks, path);
+            CaptureFileState image = new CaptureFileState(true, overwritten.SizeBytes, overwritten.LastWriteUtcTicks);
+            string log = Path.Combine(directory.FullName, "captures.log");
+            CaptureLog.Append(log, original);
+            CaptureLog.Append(log, overwritten);
+            CleanupResult result = Cleanup.Select(CaptureLog.Read(log), now, days, true,
+                _ => image, unexpectedFolderRead, _ => true);
+            Eq("recycle using the latest metadata for an overwritten image", overwritten.LastWriteUtcTicks,
+                result.ToRecycle.SingleOrDefault()?.LastWriteUtcTicks);
+            Eq("count an overwritten image once", 1, result.ImagesToRecycle);
+            CaptureLog.Remove(log, result.ToForget);
+            Eq("remove the superseded row from the log", overwritten.LastWriteUtcTicks,
+                CaptureLog.Read(log).SingleOrDefault()?.LastWriteUtcTicks);
+
+            CaptureLog.Append(log, original);
+            result = Cleanup.Select(CaptureLog.Read(log), now, days, true,
+                _ => image, unexpectedFolderRead, _ => true);
+            Eq("ignore an older row that matches the file when the last row does not", 0, result.ImagesToRecycle);
+
+            CaptureLog.Rewrite(log, new[] { overwritten, overwritten });
+            result = Cleanup.Select(CaptureLog.Read(log), now.AddDays(-1), days, true,
+                _ => image, unexpectedFolderRead, _ => true);
+            Eq("keep one candidate when both rows match an unexpired image", 1, result.ToKeep.Count);
+            CaptureLog.Remove(log, result.ToForget);
+            Eq("leave the unexpired image in the log", true, CaptureLog.Read(log).Count > 0);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
     }
 
     private static void CheckFolderCleanup(DateTime now, int days)

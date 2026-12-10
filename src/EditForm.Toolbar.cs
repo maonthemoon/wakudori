@@ -10,12 +10,16 @@ namespace Wakudori
     {
         private const int ToolbarWidth96 = 604;
 
-        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Copy, Save, Close, Swatch }
+        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Close, Swatch }
 
+        private static readonly string[] ColorNames = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
         private readonly ToolTip toolbarTips = new ToolTip();
         private readonly List<BarButton> toolButtons = new List<BarButton>();
         private readonly List<BarButton> swatches = new List<BarButton>();
         private readonly List<Rectangle> separators = new List<Rectangle>();
+        private BarButton widthButton;
+        private BarButton fillButton;
+        private BarButton sizeButton;
         private float toolbarScale;
 
         private void BuildToolbar()
@@ -33,11 +37,10 @@ namespace Wakudori
             AddToolButton(ref x, BarIcon.Text, "文字", EditPartKind.Text);
             AddSeparator(ref x);
 
-            string[] names = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
             for (int i = 0; i < EditDefaults.Colors.Count; i++)
             {
                 int index = i;
-                BarButton button = AddBarButton(BarIcon.Swatch, names[index], BarBounds(x, 26, 28),
+                BarButton button = AddBarButton(BarIcon.Swatch, ColorNames[index], BarBounds(x, 26, 28),
                     delegate { SelectColor(index); });
                 button.Swatch = EditDefaults.Colors[index];
                 swatches.Add(button);
@@ -45,10 +48,11 @@ namespace Wakudori
             }
 
             AddSeparator(ref x);
-            AddBarButton(BarIcon.Width, "太さ", BarBounds(x, 28, 28), null);
-            AddBarButton(BarIcon.Fill, "塗り", BarBounds(x + 30, 28, 28), null);
-            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", BarBounds(-94, 28, 28), null);
-            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", BarBounds(-64, 28, 28), null);
+            widthButton = AddBarButton(BarIcon.Width, "太さ", BarBounds(x, 28, 28), ShowWidthOptions);
+            fillButton = AddBarButton(BarIcon.Fill, "塗り", BarBounds(x + 30, 28, 28), ShowFillOptions);
+            sizeButton = AddBarButton(BarIcon.Size, "文字のサイズ", BarBounds(x, 44, 24), ShowSizeOptions);
+            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", BarBounds(-94, 28, 28), CopyEditedImage);
+            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", BarBounds(-64, 28, 28), SaveEditedImage);
             AddBarButton(BarIcon.Close, "閉じる", BarBounds(-34, 28, 28), Close);
             UpdateToolbar();
         }
@@ -95,6 +99,15 @@ namespace Wakudori
                 button.Active = (EditPartKind?)button.Tag == tool;
 
             EditPart selected = doc.Selected;
+            bool textMode = tool == EditPartKind.Text || (selected != null && selected.Kind == EditPartKind.Text);
+            widthButton.Visible = fillButton.Visible = !textMode;
+            sizeButton.Visible = textMode;
+            if (textMode)
+            {
+                sizeButton.Text = (selected == null ? doc.Defaults.FontSize : selected.FontSize).ToString();
+                sizeButton.AccessibleName = "文字のサイズ " + sizeButton.Text;
+            }
+
             Color color = selected == null ? doc.Defaults.Color :
                 selected.Color.IsEmpty ? selected.FillColor : selected.Color;
             foreach (BarButton button in swatches)
@@ -113,6 +126,7 @@ namespace Wakudori
         {
             private readonly BarIcon icon;
             private readonly float scale;
+            private readonly Font sizeFont;
             private bool active;
 
             public Color Swatch { get; set; }
@@ -132,6 +146,7 @@ namespace Wakudori
             {
                 this.icon = icon;
                 this.scale = scale;
+                if (icon == BarIcon.Size) sizeFont = Theme.Body(12 * scale);
                 BackColor = Theme.Bg;
                 Cursor = Cursors.Default;
                 TabStop = false;
@@ -139,6 +154,18 @@ namespace Wakudori
                 SetStyle(ControlStyles.StandardClick, true);
                 DoubleBuffered = true;
                 AccessibleRole = AccessibleRole.PushButton;
+            }
+
+            protected override void OnTextChanged(EventArgs e)
+            {
+                base.OnTextChanged(e);
+                Invalidate();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                base.Dispose(disposing);
+                if (disposing && sizeFont != null) sizeFont.Dispose();
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -149,6 +176,11 @@ namespace Wakudori
                 if (icon == BarIcon.Swatch)
                 {
                     DrawSwatch(g);
+                    return;
+                }
+                if (icon == BarIcon.Size)
+                {
+                    DrawSize(g);
                     return;
                 }
 
@@ -169,6 +201,23 @@ namespace Wakudori
                 g.ScaleTransform(scale, scale);
                 DrawIcon(g, icon);
                 g.Restore(state);
+            }
+
+            private void DrawSize(Graphics g)
+            {
+                using (GraphicsPath path = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 5 * scale))
+                using (SolidBrush surface = new SolidBrush(Theme.Surface))
+                using (Pen border = new Pen(Theme.Border))
+                {
+                    g.FillPath(surface, path);
+                    g.DrawPath(border, path);
+                }
+                int padding = (int)Math.Round(5 * scale);
+                Rectangle label = Rectangle.Inflate(ClientRectangle, -padding, 0);
+                TextRenderer.DrawText(g, Text, sizeFont, label, Theme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, "▾", sizeFont, label, Theme.Text,
+                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
 
             private void DrawSwatch(Graphics g)

@@ -51,6 +51,7 @@ namespace Wakudori
             Text = "Wakudori - 編集";
             BackColor = Theme.BgSubtle;
             ImeMode = ImeMode.Disable;
+            SetStyle(ControlStyles.StandardDoubleClick, true);
 
             int openWindows = 0;
             foreach (Form form in Application.OpenForms)
@@ -63,6 +64,11 @@ namespace Wakudori
             doc = new EditDoc(image.Size, UiScale);
             view = new EditView(stage, image.Size);
             BuildToolbar();
+            outputFlash.Tick += delegate
+            {
+                outputFlash.Stop();
+                BackColor = Theme.BgSubtle;
+            };
             original = image;
         }
 
@@ -116,6 +122,16 @@ namespace Wakudori
             }
             else if (e.Button == MouseButtons.Left)
             {
+                if (!tool.HasValue && e.Clicks == 2 && !ShiftDown)
+                {
+                    EditPart part = PartAt(p);
+                    if (part != null && part.Kind == EditPartKind.Text)
+                    {
+                        BeginTextEdit(part.Start, part);
+                        return;
+                    }
+                }
+
                 dragHandle = tool.HasValue ? EditHandle.None : HandleAt(p);
                 if (dragHandle != EditHandle.None)
                 {
@@ -138,7 +154,11 @@ namespace Wakudori
                     drag = DragKind.Pen;
                     preview = EditPart.CreatePen(p, doc.Defaults);
                 }
-                else if (tool != EditPartKind.Text)
+                else if (tool == EditPartKind.Text)
+                {
+                    if (view.ImageRect.Contains(e.Location)) BeginTextEdit(p, null);
+                }
+                else
                 {
                     drag = DragKind.Shape;
                 }
@@ -231,7 +251,7 @@ namespace Wakudori
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            if (drag != DragKind.None || !stage.Contains(e.Location)) return;
+            if (textEditor != null || drag != DragKind.None || !stage.Contains(e.Location)) return;
             wheelDelta += e.Delta;
             int step = SystemInformation.MouseWheelScrollDelta;
             int steps = wheelDelta / step;
@@ -306,6 +326,13 @@ namespace Wakudori
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (textEditor != null)
+            {
+                if (keyData == (Keys.Control | Keys.S) && !textEditor.Composing) SaveEditedImage();
+                else return base.ProcessCmdKey(ref msg, keyData);
+                return true;
+            }
+
             if (keyData == Keys.Escape)
             {
                 if (drag != DragKind.None) EndDrag();
@@ -329,6 +356,12 @@ namespace Wakudori
 
             switch (keyData)
             {
+                case Keys.Control | Keys.C:
+                    CopyEditedImage();
+                    return true;
+                case Keys.Control | Keys.S:
+                    SaveEditedImage();
+                    return true;
                 case Keys.Control | Keys.Z:
                     if (drag == DragKind.None && doc.Undo()) Redraw();
                     return true;
@@ -348,6 +381,7 @@ namespace Wakudori
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
+            if (!e.Cancel && e.CloseReason == CloseReason.UserClosing) FinishTextEdit(true);
             if (e.Cancel || e.CloseReason != CloseReason.UserClosing || !HasUnsavedChanges) return;
 
             if (confirmingClose)
@@ -372,6 +406,9 @@ namespace Wakudori
         {
             if (disposing)
             {
+                RemoveTextEditor();
+                if (optionsPopup != null) optionsPopup.Dispose();
+                outputFlash.Dispose();
                 toolbarTips.Dispose();
                 if (original != null) original.Dispose();
             }

@@ -46,11 +46,11 @@ namespace Wakudori
                 g.Transform = transform;
             g.SetClip(new Rectangle(Point.Empty, doc.ImageSize), CombineMode.Intersect);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            EditRender.Draw(g, doc);
+            EditRender.Draw(g, doc, editingText);
             if (preview != null) EditRender.DrawPart(g, preview);
             g.Restore(imageState);
 
-            if (doc.Selected != null) DrawSelection(g);
+            if (doc.Selected != null && doc.Selected != editingText) DrawSelection(g);
             g.Restore(state);
         }
 

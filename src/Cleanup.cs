@@ -52,8 +52,24 @@ namespace Wakudori
             CleanupResult result = new CleanupResult();
             DateTime nowUtc = now.ToUniversalTime();
             TimeSpan minAge = TimeSpan.FromDays(days);
-            foreach (CaptureRecord record in records)
+            List<CaptureRecord> rows = new List<CaptureRecord>(records);
+            Dictionary<string, int> lastImageRow = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < rows.Count; i++)
+                if (!rows[i].IsFolder) lastImageRow[rows[i].FullPath] = i;
+
+            for (int i = 0; i < rows.Count; i++)
             {
+                CaptureRecord record = rows[i];
+                if (!record.IsFolder && lastImageRow[record.FullPath] != i)
+                {
+                    CaptureRecord latest = rows[lastImageRow[record.FullPath]];
+                    // Removeは同じ内容の行をすべて外すため, 最後の行と同じ内容なら残す.
+                    if (record.CapturedAt != latest.CapturedAt || record.SizeBytes != latest.SizeBytes
+                        || record.LastWriteUtcTicks != latest.LastWriteUtcTicks || record.FullPath != latest.FullPath)
+                        result.ToForget.Add(record);
+                    continue;
+                }
+
                 // 夏時間で時計が変わっても, 24時間を1日として数える
                 bool expired = nowUtc - record.CapturedAt.ToUniversalTime() >= minAge;
                 if (expired && !autoDelete)

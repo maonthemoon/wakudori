@@ -60,6 +60,13 @@ namespace Wakudori
             return new Font(BodyFamily, px, FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
+        public static Font BodyBold(float px)
+        {
+            FontFamily family = BodyFamily;
+            if (!family.IsStyleAvailable(FontStyle.Bold)) family = SystemFonts.MessageBoxFont.FontFamily;
+            return new Font(family, px, FontStyle.Bold, GraphicsUnit.Pixel);
+        }
+
         // ボタンやキーの文字: 少し太いゴシック.
         public static Font BodyStrong(float px)
         {

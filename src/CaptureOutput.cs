@@ -58,24 +58,53 @@ namespace Wakudori
         // D2/D3: 保存先を作り, 重複しない名前でPNG保存. フルパスを返す
         public static string SavePng(Bitmap bmp, string saveDir, string regionName, DateTime time)
         {
+            Exception logError;
+            return SavePng(bmp, saveDir, regionName, time, out logError);
+        }
+
+        public static string SavePng(Bitmap bmp, string saveDir, string regionName, DateTime time, out Exception logError)
+        {
+            saveDir = Path.GetFullPath(saveDir);
             Directory.CreateDirectory(saveDir);
             string name = FileNaming.BuildFileName(regionName, time);
             string path = FileNaming.UniquePath(saveDir, name, new Func<string, bool>(File.Exists));
             bmp.Save(path, ImageFormat.Png);
-            LogSavedImage(path, time);
+            logError = LogSavedImage(path, time);
             return path;
         }
 
-        private static void LogSavedImage(string path, DateTime time)
+        public static Exception OverwritePng(Bitmap bmp, string path, DateTime time)
+        {
+            string directory = Path.GetDirectoryName(path);
+            Directory.CreateDirectory(directory);
+            string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                // PNGを書き終えてから差し替える. PNGの書き込みに失敗しても前の画像が残る.
+                bmp.Save(temporary, ImageFormat.Png);
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally
+            {
+                try { File.Delete(temporary); }
+                catch (Exception ex) { Program.LogError("CaptureOutput.OverwritePng", ex); }
+            }
+            return LogSavedImage(path, time);
+        }
+
+        private static Exception LogSavedImage(string path, DateTime time)
         {
             try
             {
                 FileInfo file = new FileInfo(path);
                 CaptureLog.Append(CaptureLog.DefaultPath, new CaptureRecord(time, file.Length, file.LastWriteTimeUtc.Ticks, file.FullName));
+                return null;
             }
             catch (Exception ex)
             {
                 Program.LogError("CaptureLog.Append", ex);
+                return ex;
             }
         }
     }

@@ -9,5 +9,6 @@
     <Compile Include="../../src/FileNaming.cs" />
     <Compile Include="../../src/OutputSteps.cs" />
     <Compile Include="../../src/ErrorLog.cs" />
+    <Compile Include="../../src/SavedFileIdentity.cs" />
   </ItemGroup>
 </Project>
