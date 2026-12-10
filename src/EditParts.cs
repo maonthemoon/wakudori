@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Drawing;
+using System.Globalization;
+
+namespace Wakudori
+{
+    internal enum EditPartKind { Pen, Rect, Ellipse, Triangle, Line, Arrow, Text }
+
+    [Flags]
+    internal enum EditHandle
+    {
+        None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8,
+        TopLeft = Top | Left, TopRight = Top | Right,
+        BottomLeft = Bottom | Left, BottomRight = Bottom | Right,
+        Start = 16, End = 32
+    }
+
+    internal struct EditHandlePoint
+    {
+        public readonly EditHandle Handle;
+        public readonly PointF Position;
+
+        public EditHandlePoint(EditHandle handle, float x, float y)
+            : this(handle, new PointF(x, y)) { }
+
+        public EditHandlePoint(EditHandle handle, PointF position)
+        {
+            Handle = handle;
+            Position = position;
+        }
+    }
+
+    internal sealed class EditPart
+    {
+        private RectangleF rect;
+        private SizeF textSize;
+        private List<PointF> points;
+
+        public EditPartKind Kind { get; private set; }
+        public Color Color { get; internal set; }
+        public Color FillColor { get; internal set; }
+        public float StrokeWidth { get; internal set; }
+        public float FontSize { get; private set; }
+        public PointF Start { get; private set; }
+        public PointF End { get; private set; }
+        public string Text { get; private set; }
+        public ReadOnlyCollection<PointF> Points { get; private set; }
+
+        public bool IsShape { get { return IsShapeKind(Kind); } }
+        private bool IsSegment { get { return Kind == EditPartKind.Line || Kind == EditPartKind.Arrow; } }
+
+        public RectangleF Bounds
+        {
+            get
+            {
+                if (IsSegment) return Between(Start, End);
+                if (Kind == EditPartKind.Text) return new RectangleF(Start, textSize);
+                return rect;
+            }
+        }
+
+        private EditPart(EditPartKind kind, Color color, float strokeWidth)
+        {
+            Kind = kind;
+            Color = color;
+            StrokeWidth = strokeWidth;
+        }
+
+        public static EditPart FromDrag(EditPartKind kind, PointF start, PointF end, EditDefaults defaults,
+            bool shift, bool hide = false)
+        {
+            if (hide)
+            {
+                // 隠す四角はドラッグした範囲を覆う.
+                if (!shift) return null;
+                kind = EditPartKind.Rect;
+                shift = false;
+            }
+
+            if (IsShapeKind(kind))
+            {
+                RectangleF bounds = Between(start, end);
+                if (bounds.Width < 3 && bounds.Height < 3) return null;
+                float dx = end.X - start.X, dy = end.Y - start.Y;
+                if (shift)
+                {
+                    float side = Math.Max(bounds.Width, bounds.Height);
+                    dx = dx < 0 ? -side : side;
+                    dy = dy < 0 ? -side : side;
+                }
+                // 真横・真上へのドラッグでも, 囲む四角には幅と高さを持たせる.
+                if (dx == 0) dx = 2f;
+                if (dy == 0) dy = 2f;
+                EditPart shape = new EditPart(kind, hide ? Color.Empty : defaults.Color, defaults.StrokeWidth);
+                shape.rect = Between(start, new PointF(start.X + dx, start.Y + dy));
+                shape.FillColor = hide ? Color.Black : defaults.FillColor;
+                return shape;
+            }
+
+            if (kind != EditPartKind.Line && kind != EditPartKind.Arrow) return null;
+            if (DistanceSquared(end, start) < 9) return null;
+            EditPart line = new EditPart(kind, defaults.Color, defaults.StrokeWidth);
+            line.Start = start;
+            line.End = shift ? SnapTo45(start, end) : end;
+            return line;
+        }
+
+        public static EditPart CreatePen(PointF start, EditDefaults defaults)
+        {
+            EditPart pen = new EditPart(EditPartKind.Pen, defaults.Color, defaults.StrokeWidth);
+            pen.points = new List<PointF> { start };
+            pen.Points = pen.points.AsReadOnly();
+            pen.rect = new RectangleF(start, SizeF.Empty);
+            return pen;
+        }
+
+        public bool AddPoint(PointF point)
+        {
+            if (points == null || points[points.Count - 1] == point) return false;
+            points.Add(point);
+            rect = RectangleF.FromLTRB(Math.Min(rect.Left, point.X), Math.Min(rect.Top, point.Y),
+                Math.Max(rect.Right, point.X), Math.Max(rect.Bottom, point.Y));
+            return true;
+        }
+
+        public static EditPart CreateText(PointF position, string text, EditDefaults defaults)
+        {
+            EditPart part = new EditPart(EditPartKind.Text, defaults.Color, 0);
+            part.Start = position;
+            part.SetText(text, defaults.FontSize);
+            return part;
+        }
+
+        public void SetTextSize(SizeF size)
+        {
+            if (Kind == EditPartKind.Text) textSize = size;
+        }
+
+        internal void SetText(string text, float size)
+        {
+            Text = text ?? string.Empty;
+            FontSize = size;
+            string[] lines = Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            int longest = 0;
+            foreach (string line in lines)
+                longest = Math.Max(longest, StringInfo.ParseCombiningCharacters(line).Length);
+            SetTextSize(new SizeF(size * longest * 0.6f, size * 1.4f * lines.Length));
+        }
+
+        public EditPart Clone()
+        {
+            EditPart copy = (EditPart)MemberwiseClone();
+            if (points != null)
+            {
+                copy.points = new List<PointF>(points);
+                copy.Points = copy.points.AsReadOnly();
+            }
+            return copy;
+        }
+
+        public PointF[] TrianglePoints()
+        {
+            return new[]
+            {
+                new PointF(rect.Left + rect.Width / 2, rect.Top),
+                new PointF(rect.Left, rect.Bottom),
+                new PointF(rect.Right, rect.Bottom)
+            };
+        }
+
+        public bool HitTest(PointF p, float tolerance)
+        {
+            if (Kind == EditPartKind.Pen) return false;
+            if (Kind == EditPartKind.Text) return Bounds.Contains(p);
+
+            bool filled = IsShape && !FillColor.IsEmpty;
+            if (!filled && Color.IsEmpty) return false;
+            float reach = filled ? 0 : StrokeWidth / 2 + tolerance;
+            if (!Contains(RectangleF.Inflate(Bounds, reach, reach), p)) return false;
+            double limit = (double)reach * reach;
+
+            if (IsSegment) return SegmentDistanceSquared(p, Start, End) <= limit;
+            if (Kind == EditPartKind.Ellipse) return HitsEllipse(p, filled, limit);
+            if (Kind == EditPartKind.Triangle)
+            {
+                PointF[] v = TrianglePoints();
+                if (filled) return Cross(v[0], v[1], p) <= 0 && Cross(v[1], v[2], p) <= 0 && Cross(v[2], v[0], p) <= 0;
+                return SegmentDistanceSquared(p, v[0], v[1]) <= limit ||
+                    SegmentDistanceSquared(p, v[1], v[2]) <= limit || SegmentDistanceSquared(p, v[2], v[0]) <= limit;
+            }
+
+            if (filled) return true;
+            PointF a = rect.Location, b = new PointF(rect.Right, rect.Top);
+            PointF c = new PointF(rect.Right, rect.Bottom), d = new PointF(rect.Left, rect.Bottom);
+            return SegmentDistanceSquared(p, a, b) <= limit || SegmentDistanceSquared(p, b, c) <= limit ||
+                SegmentDistanceSquared(p, c, d) <= limit || SegmentDistanceSquared(p, d, a) <= limit;
+        }
+
+        public EditHandlePoint[] HandlesOf()
+        {
+            if (IsSegment)
+                return new[] { new EditHandlePoint(EditHandle.Start, Start), new EditHandlePoint(EditHandle.End, End) };
+            if (!IsShape) return new EditHandlePoint[0];
+
+            float x = rect.Left + rect.Width / 2, y = rect.Top + rect.Height / 2;
+            return new[]
+            {
+                new EditHandlePoint(EditHandle.TopLeft, rect.Left, rect.Top),
+                new EditHandlePoint(EditHandle.Top, x, rect.Top),
+                new EditHandlePoint(EditHandle.TopRight, rect.Right, rect.Top),
+                new EditHandlePoint(EditHandle.Right, rect.Right, y),
+                new EditHandlePoint(EditHandle.BottomRight, rect.Right, rect.Bottom),
+                new EditHandlePoint(EditHandle.Bottom, x, rect.Bottom),
+                new EditHandlePoint(EditHandle.BottomLeft, rect.Left, rect.Bottom),
+                new EditHandlePoint(EditHandle.Left, rect.Left, y)
+            };
+        }
+
+        internal void MoveFrom(EditPart original, float dx, float dy, Size imageSize)
+        {
+            RectangleF bounds = original.Bounds;
+            dx = VisibleOrigin(bounds.Left + dx, bounds.Width, imageSize.Width) - bounds.Left;
+            dy = VisibleOrigin(bounds.Top + dy, bounds.Height, imageSize.Height) - bounds.Top;
+            if (IsShape) rect = new RectangleF(bounds.Left + dx, bounds.Top + dy, bounds.Width, bounds.Height);
+            else
+            {
+                Start = new PointF(original.Start.X + dx, original.Start.Y + dy);
+                if (IsSegment) End = new PointF(original.End.X + dx, original.End.Y + dy);
+            }
+        }
+
+        internal void ResizeFrom(EditPart original, EditHandle handle, PointF target, bool shift)
+        {
+            if (IsSegment)
+            {
+                if (handle == EditHandle.Start)
+                {
+                    End = original.End;
+                    Start = shift ? SnapTo45(End, target) : target;
+                }
+                else if (handle == EditHandle.End)
+                {
+                    Start = original.Start;
+                    End = shift ? SnapTo45(Start, target) : target;
+                }
+                return;
+            }
+
+            if (!IsShape || handle == EditHandle.None || handle == EditHandle.Start || handle == EditHandle.End) return;
+            RectangleF box = original.rect;
+            bool left = (handle & EditHandle.Left) != 0, top = (handle & EditHandle.Top) != 0;
+            bool resizeX = (handle & (EditHandle.Left | EditHandle.Right)) != 0;
+            bool resizeY = (handle & (EditHandle.Top | EditHandle.Bottom)) != 0;
+            float fixedX = left ? box.Right : box.Left, fixedY = top ? box.Bottom : box.Top;
+            float dx = target.X - fixedX, dy = target.Y - fixedY;
+            float width = Math.Max(2, Math.Abs(dx)), height = Math.Max(2, Math.Abs(dy));
+            if (shift && resizeX && resizeY)
+            {
+                float scale = Math.Max(width / box.Width, height / box.Height);
+                width = box.Width * scale;
+                height = box.Height * scale;
+            }
+
+            // 固定した辺を越えたら, つまみを反対側へ移す.
+            float x = dx < 0 || (dx == 0 && left) ? fixedX - width : fixedX;
+            float y = dy < 0 || (dy == 0 && top) ? fixedY - height : fixedY;
+            // 置いたときから細い形は, 固定した辺の中央を保って短い辺を2ピクセルに広げる.
+            float unchangedWidth = Math.Max(2, box.Width), unchangedHeight = Math.Max(2, box.Height);
+            rect = new RectangleF(resizeX ? x : box.Left + (box.Width - unchangedWidth) / 2,
+                resizeY ? y : box.Top + (box.Height - unchangedHeight) / 2,
+                resizeX ? width : unchangedWidth, resizeY ? height : unchangedHeight);
+        }
+
+        private static bool IsShapeKind(EditPartKind kind)
+        {
+            return kind == EditPartKind.Rect || kind == EditPartKind.Ellipse || kind == EditPartKind.Triangle;
+        }
+
+        private static RectangleF Between(PointF a, PointF b)
+        {
+            return new RectangleF(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
+        }
+
+        private static bool Contains(RectangleF bounds, PointF p)
+        {
+            return p.X >= bounds.Left && p.X <= bounds.Right && p.Y >= bounds.Top && p.Y <= bounds.Bottom;
+        }
+
+        private static float VisibleOrigin(float origin, float length, float imageLength)
+        {
+            float overlap = Math.Min(8, Math.Min(length, imageLength));
+            return Math.Max(overlap - length, Math.Min(origin, imageLength - overlap));
+        }
+
+        private static PointF SnapTo45(PointF anchor, PointF point)
+        {
+            double dx = (double)point.X - anchor.X, dy = (double)point.Y - anchor.Y;
+            double step = Math.PI / 4;
+            double angle = Math.Round(Math.Atan2(dy, dx) / step, MidpointRounding.AwayFromZero) * step;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            return new PointF((float)(anchor.X + length * Math.Cos(angle)), (float)(anchor.Y + length * Math.Sin(angle)));
+        }
+
+        private static double DistanceSquared(PointF a, PointF b)
+        {
+            double dx = (double)a.X - b.X, dy = (double)a.Y - b.Y;
+            return dx * dx + dy * dy;
+        }
+
+        private static double SegmentDistanceSquared(PointF p, PointF a, PointF b)
+        {
+            double dx = (double)b.X - a.X, dy = (double)b.Y - a.Y;
+            double x = (double)p.X - a.X, y = (double)p.Y - a.Y;
+            double length = dx * dx + dy * dy;
+            double t = length == 0 ? 0 : Math.Max(0, Math.Min(1, (x * dx + y * dy) / length));
+            x -= t * dx;
+            y -= t * dy;
+            return x * x + y * y;
+        }
+
+        private static double Cross(PointF a, PointF b, PointF p)
+        {
+            return ((double)b.X - a.X) * ((double)p.Y - a.Y) - ((double)b.Y - a.Y) * ((double)p.X - a.X);
+        }
+
+        private bool HitsEllipse(PointF p, bool filled, double limit)
+        {
+            double a = rect.Width / 2.0, b = rect.Height / 2.0;
+            double x = Math.Abs(p.X - (rect.Left + a)), y = Math.Abs(p.Y - (rect.Top + b));
+            if (filled) return x * x / (a * a) + y * y / (b * b) <= 1;
+
+            // 第1象限に写し, 楕円上で距離が最小になる角度を二分探索する.
+            // 距離の二乗の微分を sin(t)*cos(t) で割ると, この区間で単調に増える.
+            double low = 0, high = Math.PI / 2;
+            for (int i = 0; i < 32; i++)
+            {
+                double angle = (low + high) / 2;
+                double sin = Math.Sin(angle), cos = Math.Cos(angle);
+                if (a * x * sin - b * y * cos - (a * a - b * b) * sin * cos < 0) low = angle;
+                else high = angle;
+            }
+            double nearest = (low + high) / 2;
+            double dx = x - a * Math.Cos(nearest), dy = y - b * Math.Sin(nearest);
+            return dx * dx + dy * dy <= limit;
+        }
+    }
+}

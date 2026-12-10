@@ -1,0 +1,307 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using Wakudori;
+
+internal static class Program
+{
+    private static int fail;
+
+    private static void Check(bool ok, string name)
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+        if (!ok) fail++;
+    }
+
+    private static bool Near(float actual, float expected)
+    {
+        return Math.Abs(actual - expected) < 0.001f;
+    }
+
+    private static bool Near(PointF actual, PointF expected)
+    {
+        return Near(actual.X, expected.X) && Near(actual.Y, expected.Y);
+    }
+
+    private static EditPart Shape(EditDoc doc, EditPartKind kind)
+    {
+        return EditPart.FromDrag(kind, new PointF(10, 20), new PointF(50, 40), doc.Defaults, false);
+    }
+
+    private static void Placement()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        PointF start = new PointF(50, 30);
+        EditPart square = EditPart.FromDrag(EditPartKind.Rect, start, new PointF(30, 40), doc.Defaults, true);
+        Check(square.Bounds == new RectangleF(30, 30, 20, 20), "Shift makes a square in the drag direction");
+        Check(!doc.Add(EditPart.FromDrag(EditPartKind.Ellipse, start, new PointF(52, 32), doc.Defaults, false)) &&
+            !doc.Add(EditPart.FromDrag(EditPartKind.Line, start, new PointF(52, 32), doc.Defaults, true)) &&
+            !doc.CanUndo && !doc.Dirty && doc.Parts.Count == 0, "small drags leave the document alone");
+        EditPart thin = EditPart.FromDrag(EditPartKind.Rect, start, new PointF(53, 30), doc.Defaults, false);
+        Check(thin.Bounds.Width == 3 && thin.Bounds.Height > 0, "long enough axis allows a thin shape");
+        EditPart hidden = EditPart.FromDrag(EditPartKind.Rect, start, new PointF(30, 40), doc.Defaults, true, true);
+        Check(doc.Add(hidden) && hidden.Kind == EditPartKind.Rect && hidden.Bounds == new RectangleF(30, 30, 20, 10) &&
+            hidden.Color.IsEmpty && hidden.FillColor.ToArgb() == Color.Black.ToArgb(), "Shift hides the dragged area with a black rectangle");
+        EditPart arrow = EditPart.FromDrag(EditPartKind.Arrow, start, new PointF(58, 36), doc.Defaults, true);
+        Check(arrow.Start == start && Near(arrow.End, new PointF(57.071068f, 37.071068f)), "Shift snaps a new arrow and keeps its length");
+    }
+
+    private static void HitTesting()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        EditPart rect = Shape(doc, EditPartKind.Rect);
+        doc.Add(rect);
+        Check(doc.HitTest(new PointF(30, 30), 1) == null && doc.HitTest(new PointF(30, 17.5f), 1) == rect &&
+            doc.HitTest(new PointF(30, 17.5f), 0) == null, "unfilled rectangle hits its stroke with the supplied tolerance");
+        EditPart ellipse = Shape(doc, EditPartKind.Ellipse);
+        doc.Add(ellipse);
+        Check(doc.HitTest(new PointF(30, 20), 0) == ellipse, "top part wins where strokes overlap");
+        Check(doc.HitTest(new PointF(42, 23), 1) == ellipse && doc.HitTest(new PointF(42, 27), 1) == null,
+            "ellipse stroke follows the curved edge");
+        doc.SetFillColor(Color.Yellow);
+        Check(doc.HitTest(new PointF(24, 30), 0) == ellipse && doc.HitTest(new PointF(12.5f, 22.5f), 0) == null,
+            "ellipse fill excludes the corners of its bounding rectangle");
+
+        EditPart triangle = Shape(doc, EditPartKind.Triangle);
+        doc.Add(triangle);
+        Check(doc.HitTest(new PointF(30, 35), 0) == ellipse && doc.HitTest(new PointF(39, 30), 0) == triangle,
+            "triangle stroke follows its sloping sides");
+        doc.SetFillColor(Color.Green);
+        Check(doc.HitTest(new PointF(30, 35), 0) == triangle && doc.HitTest(new PointF(20, 26), 0) == ellipse,
+            "triangle fill hits its interior");
+
+        EditPart pen = EditPart.CreatePen(new PointF(10, 80), doc.Defaults);
+        pen.AddPoint(new PointF(80, 80));
+        doc.Add(pen);
+        doc.Select(pen);
+        Check(doc.Selected == null && doc.HitTest(new PointF(40, 80), 4) == null, "pen cannot be selected");
+        EditPart copy = pen.Clone();
+        pen.AddPoint(new PointF(90, 81));
+        Check(copy.Points.Count == 2 && copy.Points[1] == new PointF(80, 80), "pen clone owns its points");
+
+        EditPart line = EditPart.FromDrag(EditPartKind.Line, new PointF(10, 60), new PointF(30, 80), doc.Defaults, false);
+        doc.Add(line);
+        Check(doc.HitTest(new PointF(22, 68), 1) == line && doc.HitTest(new PointF(25, 65), 1) == null &&
+            doc.HitTest(new PointF(32, 82), 1) == line && doc.HitTest(new PointF(33, 83), 1) == null,
+            "line hits by distance to the segment and its endpoints");
+    }
+
+    private static void Resizing()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        EditPart ellipse = Shape(doc, EditPartKind.Ellipse);
+        doc.Add(ellipse);
+        Check(doc.HandlesOf().Length == 8 && doc.HandleAt(new PointF(29, 19), 1) == EditHandle.Top &&
+            doc.HandleAt(new PointF(29, 17), 1) == EditHandle.None &&
+            doc.HandleAt(new PointF(50, 40), 0) == EditHandle.BottomRight, "shapes have corner and side handles with a supplied hit size");
+
+        EditPart original = ellipse.Clone();
+        doc.BeginChange();
+        doc.ResizeSelected(original, EditHandle.TopLeft, new PointF(5, 10), false);
+        Check(ellipse.Bounds == new RectangleF(5, 10, 45, 30), "dragging a corner fixes the opposite corner");
+        doc.ResizeSelected(original, EditHandle.TopLeft, new PointF(80, 45), false);
+        Check(ellipse.Bounds == new RectangleF(50, 40, 30, 5), "dragging across the fixed corner flips both dimensions");
+        doc.ResizeSelected(original, EditHandle.TopLeft, new PointF(50, 40), false);
+        Check(ellipse.Bounds == new RectangleF(48, 38, 2, 2), "a resized shape has a minimum width and height");
+        doc.ResizeSelected(original, EditHandle.BottomRight, new PointF(50, 60), true);
+        Check(ellipse.Bounds == new RectangleF(10, 20, 80, 40), "Shift keeps the original ratio throughout a corner drag");
+        doc.ResizeSelected(original, EditHandle.Left, new PointF(60, 80), true);
+        Check(ellipse.Bounds == new RectangleF(50, 20, 10, 20), "a side handle flips one dimension and ignores Shift");
+
+        EditPart thin = EditPart.FromDrag(EditPartKind.Rect, new PointF(10, 20), new PointF(30, 21), doc.Defaults, false);
+        doc.Add(thin);
+        original = thin.Clone();
+        doc.BeginChange();
+        doc.ResizeSelected(original, EditHandle.Right, new PointF(50, 21), false);
+        Check(thin.Bounds == new RectangleF(10, 19.5f, 40, 2), "a side drag preserves the midpoint of the fixed edge of a thin shape");
+
+        EditPart arrow = EditPart.FromDrag(EditPartKind.Arrow, new PointF(0, 0), new PointF(20, 20), doc.Defaults, false);
+        doc.Add(arrow);
+        original = arrow.Clone();
+        doc.BeginChange();
+        doc.ResizeSelected(original, EditHandle.End, new PointF(8, 6), true);
+        Check(doc.HandlesOf().Length == 2 && doc.HandleAt(new PointF(0, 0), 1) == EditHandle.Start &&
+            arrow.Start == new PointF(0, 0) && Near(arrow.End, new PointF(7.071068f, 7.071068f)),
+            "dragging the arrow's end with Shift fixes the start and snaps diagonally");
+        doc.ResizeSelected(original, EditHandle.Start, new PointF(10, 25), false);
+        Check(arrow.Start == new PointF(10, 25) && arrow.End == new PointF(20, 20), "dragging the start fixes the end");
+    }
+
+    private static void Moving()
+    {
+        EditDoc doc = new EditDoc(new Size(100, 80));
+        EditPart rect = Shape(doc, EditPartKind.Rect);
+        doc.Add(rect);
+        EditPart original = rect.Clone();
+        doc.BeginChange();
+        doc.MoveSelected(original, -500, 500);
+        Check(RectangleF.Intersect(rect.Bounds, new RectangleF(0, 0, 100, 80)) == new RectangleF(0, 72, 8, 8),
+            "a moved shape keeps eight pixels visible at the left and bottom");
+        doc.MoveSelected(original, 500, -500);
+        Check(RectangleF.Intersect(rect.Bounds, new RectangleF(0, 0, 100, 80)) == new RectangleF(92, 0, 8, 8),
+            "a moved shape keeps eight pixels visible at the right and top");
+        doc.MoveSelected(original, 2, 3);
+        Check(rect.Bounds == new RectangleF(12, 23, 40, 20), "movement resumes from the drag origin after hitting a limit");
+
+        EditPart text = EditPart.CreateText(new PointF(30, 30), "i", doc.Defaults);
+        text.SetTextSize(new SizeF(5, 20));
+        doc.Add(text);
+        original = text.Clone();
+        doc.BeginChange();
+        doc.MoveSelected(original, 500, 500);
+        Check(text.Bounds == new RectangleF(95, 72, 5, 20), "a narrow part keeps its full width visible");
+    }
+
+    private static void History()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        Check(!doc.Dirty && !doc.Undo() && !doc.Redo(), "new document is clean with empty history");
+        EditPart rect = Shape(doc, EditPartKind.Rect);
+        doc.Add(rect);
+        Check(doc.Dirty, "placing makes the document dirty");
+        doc.MarkClean();
+        Check(!doc.Dirty, "save or copy marks the document clean");
+
+        EditPart original = rect.Clone();
+        doc.BeginChange();
+        doc.MoveSelected(original, 2, 1);
+        doc.MoveSelected(original, 5, 5);
+        original = rect.Clone();
+        doc.BeginChange();
+        doc.ResizeSelected(original, EditHandle.Right, new PointF(70, 35), false);
+        doc.ResizeSelected(original, EditHandle.Right, new PointF(75, 35), false);
+        Color before = rect.Color;
+        doc.SetColor(Color.Red);
+        doc.DeleteSelected();
+        doc.MarkClean();
+        Check(doc.Undo() && doc.Dirty && doc.Selected == null && doc.Parts.Count == 1 && doc.Parts[0].Color == Color.Red,
+            "undo restores a deletion, deselects, and makes the document dirty");
+        Check(doc.Undo() && doc.Parts[0].Color == before, "undo restores the previous color");
+        Check(doc.Undo() && doc.Parts[0].Bounds == new RectangleF(15, 25, 40, 20), "undo groups one resize drag");
+        Check(doc.Undo() && doc.Parts[0].Bounds == new RectangleF(10, 20, 40, 20), "undo groups one move drag");
+        Check(doc.Undo() && doc.Parts.Count == 0 && !doc.Undo(), "undo restores the initially empty part list");
+        Check(doc.Redo() && doc.Parts[0].Bounds == new RectangleF(10, 20, 40, 20) &&
+            doc.Redo() && doc.Parts[0].Bounds == new RectangleF(15, 25, 40, 20) &&
+            doc.Redo() && doc.Parts[0].Bounds == new RectangleF(15, 25, 60, 20), "redo restores placement, movement, and resizing in order");
+        doc.Select(doc.Parts[0]);
+        doc.MarkClean();
+        Check(doc.Redo() && doc.Dirty && doc.Selected == null && doc.Parts[0].Color == Color.Red &&
+            doc.Redo() && doc.Parts.Count == 0 && !doc.Redo(), "redo reapplies color and deletion, deselects, and makes the document dirty");
+        doc.Undo();
+        doc.Select(doc.Parts[0]);
+        doc.SetColor(Color.Blue);
+        Check(!doc.Redo() && doc.Parts[0].Color == Color.Blue, "a new edit discards redo");
+    }
+
+    private static void StylesAndText()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100), 1.25f);
+        Check(doc.Defaults.StrokeWidths.SequenceEqual(new[] { 3, 5, 10 }) &&
+            doc.Defaults.FontSizes.SequenceEqual(new[] { 18, 23, 30, 40, 60, 80 }), "choices are rounded to image pixels for the monitor scale");
+        doc.SetColor(Color.Red);
+        doc.SetFillColor(Color.Yellow);
+        doc.SetStrokeWidth(10);
+        doc.SetFontSize(40);
+        EditPart rect = Shape(doc, EditPartKind.Rect);
+        Check(rect.Color == Color.Red && rect.FillColor == Color.Yellow && rect.StrokeWidth == 10 && !doc.Dirty,
+            "changes with no selection apply to the next placement");
+        doc.Add(rect);
+        doc.SetColor(Color.Blue);
+        doc.SetStrokeWidth(3);
+        doc.SetFillColor(Color.Green);
+        Check(rect.Color == Color.Blue && rect.FillColor == Color.Green && rect.StrokeWidth == 3 &&
+            Shape(doc, EditPartKind.Rect).Color == Color.Red, "style changes affect the selected part and preserve placement defaults");
+        EditPart hidden = EditPart.FromDrag(EditPartKind.Rect, new PointF(0, 0), new PointF(20, 30), doc.Defaults, true, true);
+        doc.Add(hidden);
+        doc.SetColor(Color.Green);
+        Check(hidden.Color.IsEmpty && hidden.FillColor == Color.Green, "color changes the fill of a shape without a stroke");
+
+        EditPart text = EditPart.CreateText(new PointF(70, 10), "a\r\nbbb\n", doc.Defaults);
+        doc.Add(text);
+        Check(Near(text.Bounds.Width, 72) && Near(text.Bounds.Height, 168) && doc.HandlesOf().Length == 0,
+            "unmeasured text uses the longest line and counts a trailing newline");
+        text.SetTextSize(new SizeF(40, 50));
+        Check(doc.HitTest(new PointF(85, 35), 0) == text && doc.HitTest(new PointF(111, 35), 4) == null,
+            "measured text uses its measured rectangle for hits");
+        doc.SetText("bb");
+        doc.SetFontSize(20);
+        Check(text.Text == "bb" && Near(text.Bounds.Width, 24) && Near(text.Bounds.Height, 28),
+            "editing text and changing size refresh the estimate");
+        Check(doc.Undo() && doc.Parts[2].FontSize == 40 && doc.Parts[2].Text == "bb" &&
+            doc.Undo() && doc.Parts[2].Text == "a\r\nbbb\n" && doc.Parts[2].Bounds.Size == new SizeF(40, 50),
+            "undo restores text size and content, including the measured rectangle");
+        EditPart symbol = EditPart.CreateText(new PointF(70, 10), "\U0001F600", doc.Defaults);
+        Check(Near(symbol.Bounds.Width, 24), "the text estimate treats a surrogate pair as one character");
+    }
+
+    private static void ViewAndWindow()
+    {
+        RectangleF stage = new RectangleF(10, 20, 400, 300);
+        EditView view = new EditView(stage, new Size(800, 400));
+        Check(view.FitScale == 0.5f && view.ImageRect == new RectangleF(10, 70, 400, 200), "initial fit centers a downscaled image");
+        view.Pan(-10, -100);
+        Check(view.ImageRect == new RectangleF(10, 70, 400, 200), "pan keeps the smaller axis centered");
+        PointF cursor = new PointF(160, 170);
+        PointF anchor = view.ToImage(cursor);
+        view.Zoom(cursor, 1);
+        Check(view.Scale == 0.625f && Near(view.ToImage(cursor), anchor) && Near(view.ToScreen(anchor), cursor),
+            "the wheel zooms by one step and preserves the cursor anchor");
+        view.Pan(-10000, 10000);
+        Check(view.ImageRect == new RectangleF(-90, 45, 500, 250), "pan clamps a larger axis and centers a smaller axis");
+        view.Zoom(cursor, 100);
+        Check(view.Scale == 4, "zoom stops at four times image size");
+        view.Pan(10000, -10000);
+        Check(view.ImageRect.Left == stage.Left && view.ImageRect.Bottom == stage.Bottom, "both axes clamp once the image is larger");
+        view.Zoom(cursor, -100);
+        Check(Near(view.Scale, 0.5f) && Near(view.ImageRect.Left, 10) && Near(view.ImageRect.Top, 70) &&
+            Near(view.ImageRect.Width, 400) && Near(view.ImageRect.Height, 200), "zoom stops at fit when fit is above the floor");
+        view = new EditView(stage, new Size(10000, 10000));
+        Check(Near(view.Scale, 0.03f), "opening fits even a very large image");
+        view.Zoom(cursor, -100);
+        Check(Near(view.Scale, 0.03f), "zooming out below the lower limit does not enlarge a very large image");
+        view.Zoom(cursor, 100);
+        Check(view.Scale == 4, "zooming in from below one tenth remains available");
+        view.Zoom(cursor, -100);
+        Check(Near(view.Scale, 0.1f), "after zooming in, the lower limit becomes one tenth");
+        view = new EditView(stage, new Size(100, 200));
+        Check(view.ImageRect == new RectangleF(160, 70, 100, 200), "fit does not enlarge a smaller image");
+
+        Rectangle workArea = new Rectangle(-1000, 100, 1001, 703);
+        Rectangle center = new Rectangle(-800, 240, 601, 422);
+        Check(EditLayout.PlaceWindow(workArea, 0, 1) == center, "window is rounded to sixty percent and centered on its monitor");
+        Check(EditLayout.PlaceWindow(workArea, 2, 1.5f) == new Rectangle(-728, 312, 601, 422),
+            "each open window adds a scaled offset to both axes");
+        Check(EditLayout.PlaceWindow(workArea, 4, 1.5f) == center, "cascade returns to center if its offset would leave the work area");
+    }
+
+    private static void ClickDoesNotChangeHistory()
+    {
+        EditDoc doc = new EditDoc(new Size(100, 100));
+        EditPart part = Shape(doc, EditPartKind.Rect);
+        doc.Add(part);
+        doc.SetColor(Color.Red);
+        doc.Undo();
+        doc.Select(doc.Parts[0]);
+        doc.MarkClean();
+        EditPart original = doc.Selected.Clone();
+        Check(doc.CanRedo, "setup has a redo entry");
+        doc.BeginChange();
+        doc.MoveSelected(original, 0, 0);
+        doc.EndChange();
+        Check(!doc.Dirty && doc.CanRedo, "selecting and releasing without movement leaves history and dirty state unchanged");
+    }
+
+    private static int Main()
+    {
+        Placement();
+        HitTesting();
+        Resizing();
+        Moving();
+        History();
+        StylesAndText();
+        ViewAndWindow();
+        ClickDoesNotChangeHistory();
+        Console.WriteLine(fail == 0 ? "ALL PASS" : fail + " FAILED");
+        return fail == 0 ? 0 : 1;
+    }
+}

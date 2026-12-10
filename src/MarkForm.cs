@@ -21,17 +21,7 @@ namespace Wakudori
 
         private static readonly Color Back = Color.FromArgb(0x2A, 0x2A, 0x28);
 
-        // 先頭が既定の色(デザインのクレイ色)
-        private static readonly Color[] Colors = new Color[]
-        {
-            Theme.Accent,
-            Color.FromArgb(0xD6, 0x2F, 0x2F), // 赤
-            Color.FromArgb(0xF2, 0xC2, 0x30), // 黄
-            Color.FromArgb(0x3A, 0x9A, 0x5B), // 緑
-            Color.FromArgb(0x2F, 0x74, 0xD0), // 青
-            Color.FromArgb(0x14, 0x14, 0x13), // 黒
-            Color.FromArgb(0xFF, 0xFF, 0xFF)  // 白
-        };
+        private static readonly IList<Color> Colors = EditDefaults.Colors;
 
         private readonly Rectangle monitor;  // 仮想スクリーン座標
         private readonly Rectangle imageRect; // 画面の左上からの位置
@@ -61,7 +51,7 @@ namespace Wakudori
             canvas = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppPArgb);
             RebuildCanvas();
 
-            Size bar = new Size(S(BarPad96) * 2 + S(Swatch96) * Colors.Length + S(SwatchGap96) * (Colors.Length - 1), S(BarPad96) * 2 + S(Swatch96));
+            Size bar = new Size(S(BarPad96) * 2 + S(Swatch96) * Colors.Count + S(SwatchGap96) * (Colors.Count - 1), S(BarPad96) * 2 + S(Swatch96));
             barRect = MarkLayout.PlacePalette(monitor.Size, imageRect, bar, S(BarGap96));
             barOverImage = barRect.IntersectsWith(imageRect);
 
@@ -158,7 +148,7 @@ namespace Wakudori
             {
                 g.FillPath(bg, path);
             }
-            for (int i = 0; i < Colors.Length; i++)
+            for (int i = 0; i < Colors.Count; i++)
             {
                 RectangleF rc = SwatchRect(i);
                 using (SolidBrush b = new SolidBrush(Colors[i]))
@@ -314,7 +304,7 @@ namespace Wakudori
 
         private int SwatchAt(Point p)
         {
-            for (int i = 0; i < Colors.Length; i++)
+            for (int i = 0; i < Colors.Count; i++)
             {
                 if (Rectangle.Inflate(SwatchRect(i), S(SwatchGap96) / 2, S(BarPad96)).Contains(p)) return i;
             }
@@ -374,7 +364,7 @@ namespace Wakudori
             else if (keyData >= Keys.NumPad1 && keyData <= Keys.NumPad9) n = keyData - Keys.NumPad1;
             if (n >= 0)
             {
-                if (n < Colors.Length) SelectColor(n);
+                if (n < Colors.Count) SelectColor(n);
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);

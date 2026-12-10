@@ -1,0 +1,268 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Drawing;
+
+namespace Wakudori
+{
+    internal sealed class EditDefaults
+    {
+        public static readonly ReadOnlyCollection<Color> Colors = Array.AsReadOnly(new[]
+        {
+            Color.FromArgb(0xD9, 0x77, 0x57), // クレイ
+            Color.FromArgb(0xD6, 0x2F, 0x2F), // 赤
+            Color.FromArgb(0xF2, 0xC2, 0x30), // 黄
+            Color.FromArgb(0x3A, 0x9A, 0x5B), // 緑
+            Color.FromArgb(0x2F, 0x74, 0xD0), // 青
+            Color.FromArgb(0x14, 0x14, 0x13), // 黒
+            Color.FromArgb(0xFF, 0xFF, 0xFF)  // 白
+        });
+
+        public ReadOnlyCollection<int> StrokeWidths { get; private set; }
+        public ReadOnlyCollection<int> FontSizes { get; private set; }
+        public Color Color { get; internal set; }
+        public Color FillColor { get; internal set; }
+        public float StrokeWidth { get; internal set; }
+        public float FontSize { get; internal set; }
+
+        private EditDefaults(float scale)
+        {
+            StrokeWidths = ScaleOptions(scale, new[] { 2, 4, 8 });
+            FontSizes = ScaleOptions(scale, new[] { 14, 18, 24, 32, 48, 64 });
+            Color = Colors[0];
+            FillColor = Color.Empty;
+            StrokeWidth = StrokeWidths[1];
+            FontSize = FontSizes[2];
+        }
+
+        public static EditDefaults Scaled(float scale)
+        {
+            return new EditDefaults(scale);
+        }
+
+        private static ReadOnlyCollection<int> ScaleOptions(float scale, int[] options)
+        {
+            for (int i = 0; i < options.Length; i++)
+                options[i] = Math.Max(1, (int)Math.Round(options[i] * (double)scale, MidpointRounding.AwayFromZero));
+            return Array.AsReadOnly(options);
+        }
+    }
+
+    internal sealed class EditDoc
+    {
+        private readonly List<EditPart> parts = new List<EditPart>();
+        private readonly Stack<List<EditPart>> undo = new Stack<List<EditPart>>();
+        private readonly Stack<List<EditPart>> redo = new Stack<List<EditPart>>();
+        private List<EditPart> pendingChange;
+
+        public Size ImageSize { get; private set; }
+        public ReadOnlyCollection<EditPart> Parts { get; private set; }
+        public EditPart Selected { get; private set; }
+        public EditDefaults Defaults { get; private set; }
+        public bool Dirty { get; private set; }
+        public bool CanUndo { get { return undo.Count > 0; } }
+        public bool CanRedo { get { return redo.Count > 0; } }
+
+        public EditDoc(Size imageSize, float scale = 1f)
+        {
+            ImageSize = imageSize;
+            Parts = parts.AsReadOnly();
+            Defaults = EditDefaults.Scaled(scale);
+        }
+
+        public void Select(EditPart part)
+        {
+            Selected = part != null && part.Kind != EditPartKind.Pen && parts.Contains(part) ? part : null;
+        }
+
+        public EditPart HitTest(PointF p, float tolerance)
+        {
+            for (int i = parts.Count - 1; i >= 0; i--)
+                if (parts[i].HitTest(p, tolerance)) return parts[i];
+            return null;
+        }
+
+        public EditHandlePoint[] HandlesOf()
+        {
+            return Selected == null ? new EditHandlePoint[0] : Selected.HandlesOf();
+        }
+
+        public EditHandle HandleAt(PointF p, float tolerance)
+        {
+            EditHandle nearest = EditHandle.None;
+            double minDistance = double.PositiveInfinity;
+            foreach (EditHandlePoint handle in HandlesOf())
+            {
+                double dx = p.X - handle.Position.X, dy = p.Y - handle.Position.Y;
+                double distance = dx * dx + dy * dy;
+                if (Math.Abs(dx) > tolerance || Math.Abs(dy) > tolerance || distance >= minDistance) continue;
+                nearest = handle.Handle;
+                minDistance = distance;
+            }
+            return nearest;
+        }
+
+        public bool Add(EditPart part)
+        {
+            if (part == null || parts.Contains(part)) return false;
+            BeginChange();
+            parts.Add(part);
+            CommitChange();
+            Select(part);
+            return true;
+        }
+
+        public bool DeleteSelected()
+        {
+            if (Selected == null) return false;
+            BeginChange();
+            parts.Remove(Selected);
+            CommitChange();
+            Selected = null;
+            return true;
+        }
+
+        // 移動・伸縮では押したときに1回呼び, その時点の部品のCloneをドラッグ中の計算に使う.
+        public void BeginChange()
+        {
+            if (pendingChange == null) pendingChange = Snapshot();
+        }
+
+        private void CommitChange()
+        {
+            if (pendingChange == null) return;
+            undo.Push(pendingChange);
+            pendingChange = null;
+            redo.Clear();
+            Dirty = true;
+        }
+
+        public void EndChange()
+        {
+            pendingChange = null;
+        }
+
+        public void MoveSelected(EditPart original, float dx, float dy)
+        {
+            if (Selected == null) return;
+            RectangleF before = Selected.Bounds;
+            PointF start = Selected.Start, end = Selected.End;
+            Selected.MoveFrom(original, dx, dy, ImageSize);
+            if (before != Selected.Bounds || start != Selected.Start || end != Selected.End) CommitChange();
+        }
+
+        public void ResizeSelected(EditPart original, EditHandle handle, PointF target, bool shift)
+        {
+            if (Selected == null) return;
+            RectangleF before = Selected.Bounds;
+            PointF start = Selected.Start, end = Selected.End;
+            Selected.ResizeFrom(original, handle, target, shift);
+            if (before != Selected.Bounds || start != Selected.Start || end != Selected.End) CommitChange();
+        }
+
+        public void SetColor(Color color)
+        {
+            if (Selected == null)
+            {
+                Defaults.Color = color;
+                return;
+            }
+
+            if (Selected.IsShape && Selected.Color.IsEmpty)
+            {
+                SetFillColor(color);
+                return;
+            }
+
+            if (Selected.Color == color) return;
+            BeginChange();
+            Selected.Color = color;
+            CommitChange();
+        }
+
+        public void SetFillColor(Color color)
+        {
+            if (Selected == null)
+            {
+                Defaults.FillColor = color;
+                return;
+            }
+
+            if (!Selected.IsShape || Selected.FillColor == color) return;
+            BeginChange();
+            Selected.FillColor = color;
+            CommitChange();
+        }
+
+        public void SetStrokeWidth(float width)
+        {
+            if (Selected == null)
+            {
+                Defaults.StrokeWidth = width;
+                return;
+            }
+
+            if (Selected.Kind == EditPartKind.Text || Selected.StrokeWidth == width) return;
+            BeginChange();
+            Selected.StrokeWidth = width;
+            CommitChange();
+        }
+
+        public void SetFontSize(float size)
+        {
+            if (Selected == null)
+            {
+                Defaults.FontSize = size;
+                return;
+            }
+
+            if (Selected.Kind != EditPartKind.Text || Selected.FontSize == size) return;
+            BeginChange();
+            Selected.SetText(Selected.Text, size);
+            CommitChange();
+        }
+
+        public void SetText(string text)
+        {
+            text = text ?? string.Empty;
+            if (Selected == null || Selected.Kind != EditPartKind.Text || Selected.Text == text) return;
+            BeginChange();
+            Selected.SetText(text, Selected.FontSize);
+            CommitChange();
+        }
+
+        public bool Undo()
+        {
+            return Restore(undo, redo);
+        }
+
+        public bool Redo()
+        {
+            return Restore(redo, undo);
+        }
+
+        public void MarkClean()
+        {
+            Dirty = false;
+        }
+
+        private List<EditPart> Snapshot()
+        {
+            List<EditPart> snapshot = new List<EditPart>(parts.Count);
+            foreach (EditPart part in parts) snapshot.Add(part.Clone());
+            return snapshot;
+        }
+
+        private bool Restore(Stack<List<EditPart>> from, Stack<List<EditPart>> to)
+        {
+            if (from.Count == 0) return false;
+            pendingChange = null;
+            to.Push(Snapshot());
+            parts.Clear();
+            parts.AddRange(from.Pop());
+            Selected = null;
+            Dirty = true;
+            return true;
+        }
+    }
+}
