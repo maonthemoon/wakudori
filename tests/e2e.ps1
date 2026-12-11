@@ -607,6 +607,28 @@ try {
         }
     } ([ref]$false)
 
+    # 1f. 開いたときはペンを選んでいる(H28): 修飾キーなしのドラッグで線が引け, 書き込みがあるのでEscで確かめが出る.
+    Invoke-Case "1f" {
+        $selected = Open-Selection
+        Check "1f 選択画面が開く" $selected -Required
+        [E2E]::Press($VK.E)
+        Check "1f Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
+        $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        $x = [int](($bounds.Left + $bounds.Right) / 2)
+        $y = [int](($bounds.Top + $bounds.Bottom) / 2) + 20
+        [E2E]::Drag(($x - 60), ($y - 20), ($x + 60), ($y + 20), 0)
+        Save-Screen "1f-pen"
+        [E2E]::Press($VK.Esc)
+        Check "1f ペンで書いたあとのEscでは, 閉じる前に確かめる" (Wait-Until { Test-Notice -Foreground }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1f 確かめを取りやめると編集の窓に戻る" (Wait-Until { -not (Test-Notice) -and (Test-Edit -Foreground) }) -Required
+        $n = Get-Shots
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        Check "1f Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1f 保存の後のEscで確かめずに閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+    } ([ref]$false)
+
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない
     Write-Settings "q"
     $n = Get-Shots

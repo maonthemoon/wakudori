@@ -76,6 +76,7 @@ namespace Wakudori
             stage = Rectangle.FromLTRB(toolbar.Left, toolbar.Bottom, toolbar.Right, ClientSize.Height - border);
             doc = new EditDoc(image.Size, UiScale);
             view = new EditView(stage, image.Size);
+            tool = EditPartKind.Pen; // 開いたらすぐドラッグで書けるよう, ペンから始める(H28)
             BuildToolbar();
             MinimumSize = new Size(Math.Min(Width, S(ToolbarWidth96) + border * 2),
                 Math.Min(Height, border * 2 + S(44) + S(MinStageHeight96)));
@@ -198,6 +199,7 @@ namespace Wakudori
         {
             doc.SetColor(EditDefaults.Colors[index]);
             Redraw();
+            UpdateCursor(PointToClient(Control.MousePosition)); // ペンのカーソルの先の色を変える
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -378,6 +380,8 @@ namespace Wakudori
                 cursor = Cursors.SizeAll;
             else if (drag == DragKind.Resize)
                 cursor = ResizeCursor(dragHandle);
+            else if (drag == DragKind.Pen)
+                cursor = PenCursor();
             else if (drag != DragKind.None)
                 cursor = Cursors.Cross;
             else if (stage.Contains(location))
@@ -386,6 +390,7 @@ namespace Wakudori
                 EditHandle handle = tool.HasValue ? EditHandle.None : HandleAt(p);
                 if (SpaceDown) cursor = Cursors.SizeAll;
                 else if (handle != EditHandle.None) cursor = ResizeCursor(handle);
+                else if (tool == EditPartKind.Pen && !ShiftDown) cursor = PenCursor();
                 else if (tool.HasValue || ShiftDown) cursor = Cursors.Cross;
                 else if (PartAt(p) != null) cursor = Cursors.SizeAll;
             }
@@ -505,6 +510,7 @@ namespace Wakudori
             if (disposing)
             {
                 RemoveTextEditor();
+                DisposePenCursor();
                 if (optionsPopup != null) optionsPopup.Dispose();
                 outputFlash.Dispose();
                 toolbarTips.Dispose();
