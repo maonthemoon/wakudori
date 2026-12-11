@@ -712,8 +712,17 @@ try {
         # 撮影はPNGの保存のあとでregions.json(前回の範囲)を書き, それから選択画面を閉じる.
         # 閉じるのを待たずに書き換えると, アプリが古い内容で上書きすることがある.
         if (-not (Wait-Until { -not (Test-Overlay) })) { throw "前のケースの選択画面が閉じません" }
-        Write-Settings $null
+        # 選択画面は撮る前に隠れるので, 見えなくなっただけではregions.jsonを書き終えていない.
+        # 最後に撮ったPNGより後にregions.jsonが書かれ, ほかから開かれていないのを待つ.
         $regionsPath = Join-Path $cfgDir "regions.json"
+        $newestShot = Get-ChildItem $shots -Filter *.png -Recurse | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+        $written = Wait-Until {
+            if (-not (Test-Path -LiteralPath $regionsPath)) { return $false }
+            if ($newestShot -and (Get-Item -LiteralPath $regionsPath).LastWriteTimeUtc -lt $newestShot.LastWriteTimeUtc) { return $false }
+            try { [IO.File]::Open($regionsPath, 'Open', 'ReadWrite', 'None').Dispose(); return $true } catch { return $false }
+        }
+        if (-not $written) { throw "前のケースのregions.jsonの書き込みが終わりません" }
+        Write-Settings $null
         $region = @{ name = "watch-regression"; x = ($bounds.X + 200); y = ($bounds.Y + 200); width = 320; height = 240 }
         @{ regions = @($region) } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $regionsPath
         Start-Watch -Named
