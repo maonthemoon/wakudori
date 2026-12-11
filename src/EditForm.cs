@@ -384,6 +384,14 @@ namespace Wakudori
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // Alt+Sで設定画面, Alt+Mでマニュアル(H26). 編集の窓は開いたままにする. 変換中は日本語入力に任せる.
+            if ((keyData == (Keys.Alt | Keys.S) || keyData == (Keys.Alt | Keys.M)) && (textEditor == null || !textEditor.Composing))
+            {
+                if ((keyData & Keys.KeyCode) == Keys.S) AppCommands.Settings();
+                else AppCommands.Manual();
+                return true;
+            }
+
             if (textEditor != null)
             {
                 if (keyData == (Keys.Control | Keys.S) && !textEditor.Composing) SaveEditedImage();

@@ -166,6 +166,8 @@ namespace Wakudori
                 f.FullScreenRequested += delegate(object sender, EventArgs e) { CaptureFullScreen((OverlayForm)sender, false); };
                 f.FullScreenEditRequested += delegate(object sender, EventArgs e) { CaptureFullScreen((OverlayForm)sender, true); };
                 f.SaveRequested += OnSaveRequested;
+                f.SettingsRequested += delegate { CloseAll(); AppCommands.Settings(); };
+                f.ManualRequested += delegate { CloseAll(); AppCommands.Manual(); };
                 f.RegionChosen += OnRegionChosen;
                 f.RegionHovered += OnRegionHovered;
                 f.RegionEditRequested += OnRegionEditRequested;

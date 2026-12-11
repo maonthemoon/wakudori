@@ -40,6 +40,8 @@ namespace Wakudori
             hotkeyWindow = new HotkeyWindow();
             hotkeyWindow.Pressed += OnHotkeyPressed;
             hotkeyWindow.SessionEnded += OnSessionEnded;
+            AppCommands.OpenSettings = OpenSettings;
+            AppCommands.OpenManual = OpenManual;
 
             int iconSize = SystemInformation.SmallIconSize.Width;
             iconHandle = Theme.CreateAppIconHandle(iconSize);

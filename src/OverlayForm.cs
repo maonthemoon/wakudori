@@ -66,6 +66,8 @@ namespace Wakudori
         public event EventHandler CancelRequested;
         public event EventHandler LiveToggleRequested;        // Space(止めた画面と動いている画面の切り替え)
         public event EventHandler SaveRequested;              // Ctrl+S(A3)
+        public event EventHandler SettingsRequested;          // Alt+S: 選択画面を閉じて設定画面を開く(H26)
+        public event EventHandler ManualRequested;            // Alt+M: 選択画面を閉じてマニュアルを開く(H26)
         public event RegionChosenHandler RegionChosen;        // 一覧の名前を押した, または数字キー(A4)
         public event RegionChosenHandler RegionHovered;       // 一覧の名前にカーソルが乗った(下見). 離れたらnull
         public event RegionChosenHandler RegionEditRequested;   // 一覧の名前をダブルクリックした(その場で名前を変える)
@@ -1212,6 +1214,14 @@ namespace Wakudori
             if (dragMode == DragMode.NewPress || dragMode == DragMode.New)
             {
                 if (key == Keys.Escape) CancelNewFrame();
+                return true;
+            }
+
+            // Alt+SとAlt+M(H26. 引き出しのK122と同じ). 選択画面は閉じる.
+            if (keyData == (Keys.Alt | Keys.S) || keyData == (Keys.Alt | Keys.M))
+            {
+                EventHandler handler = key == Keys.S ? SettingsRequested : ManualRequested;
+                if (handler != null) handler(this, EventArgs.Empty);
                 return true;
             }
 

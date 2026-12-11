@@ -198,7 +198,7 @@ public static class E2E
 }
 "@
 
-$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; F12 = 0x7B; A = 0x41; B = 0x42; C = 0x43; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
+$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; Alt = 0x12; M = 0x4D; F12 = 0x7B; A = 0x41; B = 0x42; C = 0x43; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
 $cfgDir = Join-Path $env:APPDATA "Wakudori"
 $shots = Join-Path ([IO.Path]::GetTempPath()) ("wakudori-e2e-" + [Guid]::NewGuid().ToString("N"))
 $screens = $env:E2E_SCREENS
@@ -227,6 +227,7 @@ function Test-Edit([switch]$Foreground) {
         $_ -like 'Wakudori - 編集|*' -and (-not $Foreground -or $_.EndsWith('|*'))
     })
 }
+function Test-Settings { [bool](Get-Wins | Where-Object { $_ -like 'Wakudori - 設定|*' }) }
 # お知らせ(小さな窓)
 function Test-Notice([switch]$Foreground) {
     [bool](Get-Wins | Where-Object {
@@ -526,6 +527,37 @@ try {
         [E2E]::Press($VK.Esc)
         Check "1c 保存後に変更がなければEscで確かめずに閉じる" (
             Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+    } ([ref]$false)
+
+    # 1d. Alt+S(H26): 選択画面では閉じて設定画面を開く. 編集の窓では窓を開いたまま設定画面を開く.
+    # Alt+Mはマニュアルをブラウザーで開くので, ここでは確かめない(ブラウザーの初めての起動の窓が残るため).
+    Invoke-Case "1d" {
+    $selected = Open-Selection
+    Check "1d 選択画面が開く" $selected
+    if ($selected) {
+        [E2E]::Press($VK.S, $VK.Alt)
+        Check "1d 選択画面でAlt+Sを押すと, 選択画面を閉じて設定画面を開く" (Wait-Until {
+            -not (Test-Overlay) -and (Test-Settings)
+        })
+        Save-Screen "1d-settings"
+        [E2E]::Press($VK.Esc)
+        Check "1d 設定画面はEscで閉じる" (Wait-Until { -not (Test-Settings) })
+    }
+    Reset-Screens "1d"
+    $selected = Open-Selection
+    if ($selected) {
+        [E2E]::Press($VK.E)
+        $opened = Wait-Until { Test-Edit -Foreground }
+        Check "1d Eで編集の窓が開く" $opened
+        if ($opened) {
+            [E2E]::Press($VK.S, $VK.Alt)
+            Check "1d 編集の窓でAlt+Sを押すと, 窓を開いたまま設定画面を開く" (Wait-Until {
+                (Test-Settings) -and (Test-Edit)
+            })
+            [E2E]::Press($VK.Esc)
+            Check "1d 設定画面を閉じても編集の窓は残る" (Wait-Until { -not (Test-Settings) -and (Test-Edit) })
+        }
+    }
     } ([ref]$false)
 
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない
