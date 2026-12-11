@@ -42,6 +42,14 @@ internal static class HotkeyTests
         Check("format: digit", HotkeyText.Format(S(A, 0x35)) == "Alt+5");
         Check("format: F24", HotkeyText.Format(S(C, 0x87)) == "Ctrl+F24");
 
+        // Parts(画面に出すときにキーの名前を差し替える)
+        Check("parts: default", string.Join("|", HotkeyText.Parts(S(C | Sh, 0xBA), null)) == "Ctrl|Shift|Oem1");
+        Check("parts: label", string.Join("|", HotkeyText.Parts(S(C, 0xBA), vk => vk == 0xBA ? ":" : null)) == "Ctrl|:");
+        Check("parts: label plus", string.Join("|", HotkeyText.Parts(S(C, 0xBB), vk => "+")) == "Ctrl|+");
+        Check("parts: label null falls back", string.Join("|", HotkeyText.Parts(S(A, 0x53), vk => null)) == "Alt|S");
+        Check("parts: unknown", string.Join("|", HotkeyText.Parts(S(C, 0x07), vk => null)) == "Ctrl|0x07");
+        Check("format: Oem1 stays", HotkeyText.Format(S(C, 0xBA)) == "Ctrl+Oem1");
+
         // KeyName
         Check("keyname: samples", HotkeyText.KeyName(0x41) == "A" && HotkeyText.KeyName(0x69) == "Num9"
             && HotkeyText.KeyName(0xE2) == "Oem102" && HotkeyText.KeyName(0x1B) == "Esc");

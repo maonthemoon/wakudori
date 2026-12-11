@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 
 namespace Wakudori
 {
@@ -62,18 +61,26 @@ namespace Wakudori
             return d;
         }
 
-        // 修飾キー, キーの順に"Ctrl+Shift+S"形式の文字列にする.
+        // 修飾キー, キーの順に"Ctrl+Shift+S"形式の文字列にする(設定ファイルに書く形).
         public static string Format(HotkeySpec h)
         {
-            StringBuilder sb = new StringBuilder();
-            if ((h.Modifiers & HotkeyModifiers.Ctrl) != 0) sb.Append("Ctrl+");
-            if ((h.Modifiers & HotkeyModifiers.Alt) != 0) sb.Append("Alt+");
-            if ((h.Modifiers & HotkeyModifiers.Shift) != 0) sb.Append("Shift+");
-            if ((h.Modifiers & HotkeyModifiers.Win) != 0) sb.Append("Win+");
-            string name = KeyName(h.Vk);
+            return string.Join("+", Parts(h, null));
+        }
+
+        // 修飾キー, キーの順の名前の並び. keyNameでキーの名前を差し替えられる(画面に出すときに記号のキーを文字にするため).
+        // nullを返したときとkeyNameがnullのときはKeyNameの名前. 名前のないキーは"0x07"の形.
+        public static string[] Parts(HotkeySpec h, Func<int, string> keyName)
+        {
+            List<string> parts = new List<string>();
+            if ((h.Modifiers & HotkeyModifiers.Ctrl) != 0) parts.Add("Ctrl");
+            if ((h.Modifiers & HotkeyModifiers.Alt) != 0) parts.Add("Alt");
+            if ((h.Modifiers & HotkeyModifiers.Shift) != 0) parts.Add("Shift");
+            if ((h.Modifiers & HotkeyModifiers.Win) != 0) parts.Add("Win");
+            string name = keyName != null ? keyName(h.Vk) : null;
+            if (name == null) name = KeyName(h.Vk);
             if (name == null) name = "0x" + h.Vk.ToString("X2", CultureInfo.InvariantCulture);
-            sb.Append(name);
-            return sb.ToString();
+            parts.Add(name);
+            return parts.ToArray();
         }
 
         // 文字列を解析する. 失敗時はhがdefaultになる.

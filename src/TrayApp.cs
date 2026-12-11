@@ -347,7 +347,7 @@ namespace Wakudori
             // 問い合わせのときに版が分かるよう, 版も出す
             string name = "Wakudori " + Application.ProductVersion;
             string text = hotkeyWindow.IsRegistered && settings.Hotkey != null
-                ? name + " (" + settings.Hotkey + ")"
+                ? name + " (" + KeyLabels.Hotkey(settings.Hotkey) + ")"
                 : name + " (ホットキー未登録)";
             if (text.Length > 63) text = text.Substring(0, 63);
             tray.Text = text;

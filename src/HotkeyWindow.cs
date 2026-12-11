@@ -32,11 +32,11 @@ namespace Wakudori
                 int err = Marshal.GetLastWin32Error();
                 if (err == ERROR_HOTKEY_ALREADY_REGISTERED)
                 {
-                    string s = HotkeyText.Format(h) + "は, 他のアプリかWindowsが使っているため登録できません. 別のキーを押してください.";
+                    string s = KeyLabels.Hotkey(h) + "は, 他のアプリかWindowsが使っているため登録できません. 別のキーを押してください.";
                     if (h.Vk == 0x2C) s += "\r\n(PrintScreenは, Windowsの設定「PrintScreenキーを使用して画面キャプチャを開く」がオンだと使えません.)";
                     return s;
                 }
-                return HotkeyText.Format(h) + "を登録できませんでした(エラー" + err + "). 別のキーを押してください.";
+                return KeyLabels.Hotkey(h) + "を登録できませんでした(エラー" + err + "). 別のキーを押してください.";
             }
             registered = true;
             return null;

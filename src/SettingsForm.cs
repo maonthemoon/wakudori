@@ -247,7 +247,7 @@ namespace Wakudori
 
         private void RefreshHotkey()
         {
-            hotkey.Text = app.CurrentHotkey ?? "未登録";
+            hotkey.Text = KeyLabels.Hotkey(app.CurrentHotkey) ?? "未登録";
             tips.SetToolTip(hotkey, hotkey.Text);
         }
 
@@ -259,7 +259,7 @@ namespace Wakudori
 
         private void RefreshCaptureKey()
         {
-            captureKey.Text = CaptureKeyForm.KeyLabel(settings.CaptureVk);
+            captureKey.Text = KeyLabels.Key(settings.CaptureVk);
         }
 
         private void ChangeCaptureKey()

@@ -60,7 +60,7 @@ namespace Wakudori
             List<string> names = new List<string>(HotkeyText.ReservedCaptureKeys);
             HotkeySpec launch;
             if (launchHotkey != null && HotkeyText.TryParse(launchHotkey, out launch) && launch.Modifiers == HotkeyModifiers.None)
-                names.Add(HotkeyText.Format(launch) + "(起動キー)");
+                names.Add(KeyLabels.Hotkey(launch) + "(起動キー)");
             reserved = new ReservedKeysView(scale, names.ToArray());
             reserved.Location = new Point(pad, y);
             reserved.Width = inner;
@@ -80,7 +80,7 @@ namespace Wakudori
             cancel.Click += delegate { Cancel(); };
             Controls.Add(cancel);
 
-            Label cur = AddText("今のキー: " + KeyLabel(current), Theme.Body(S(14)), Theme.TextTertiary, pad, y, cancel.Left - pad - S(8));
+            Label cur = AddText("今のキー: " + KeyLabels.Key(current), Theme.Body(S(14)), Theme.TextTertiary, pad, y, cancel.Left - pad - S(8));
             cur.Top = y + (okButton.Height - cur.Height) / 2;
 
             ClientSize = new Size(width, okButton.Bottom + pad);
@@ -88,20 +88,6 @@ namespace Wakudori
 
         // 登録した撮影キー(仮想キーコード). OKで閉じたときだけ意味がある
         public int Result { get { return candidate; } }
-
-        // 画面に出すキーの名前. 記号のキーは, 今のキーボードの配列での文字にする(Oem1ではなく「:」など)
-        public static string KeyLabel(int vk)
-        {
-            if (vk == 0x1C) return "変換";
-            if (vk == 0x1D) return "無変換";
-            string name = HotkeyText.KeyName(vk) ?? "?";
-            if (name.StartsWith("Oem", StringComparison.Ordinal))
-            {
-                uint ch = NativeMethods.MapVirtualKey((uint)vk, NativeMethods.MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
-                if (ch > 0x20) return ((char)ch).ToString();
-            }
-            return name;
-        }
 
         // キーはここですべて受け取る(Tab, 矢印キーなども).
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -150,7 +136,7 @@ namespace Wakudori
                 return;
             }
 
-            string label = KeyLabel(vk);
+            string label = KeyLabels.Key(vk);
             string reason;
             if (mods)
             {

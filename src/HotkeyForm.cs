@@ -69,7 +69,7 @@ namespace Wakudori
 
             if (!string.IsNullOrEmpty(current))
             {
-                Label cur = AddText("今のキー: " + current, Theme.Body(S(14)), Theme.TextTertiary, pad, y, cancel.Left - pad - S(8));
+                Label cur = AddText("今のキー: " + KeyLabels.Hotkey(current), Theme.Body(S(14)), Theme.TextTertiary, pad, y, cancel.Left - pad - S(8));
                 cur.Top = y + (okButton.Height - cur.Height) / 2;
             }
 
@@ -135,7 +135,7 @@ namespace Wakudori
             string reason = HotkeyText.Validate(spec);
             hasCandidate = reason == null;
             if (hasCandidate) candidate = spec;
-            keys.SetKeys(HotkeyText.Format(spec).Split('+'), hasCandidate);
+            keys.SetKeys(KeyLabels.HotkeyParts(spec), hasCandidate);
             if (reason != null) ShowMessage(reason, true);
             else ShowMessage("Enterか「登録」で登録します.", false);
             okButton.Enabled = hasCandidate;
