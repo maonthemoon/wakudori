@@ -270,6 +270,24 @@ internal static class Program
         view = new EditView(stage, new Size(100, 200));
         Check(view.ImageRect == new RectangleF(160, 70, 100, 200), "fit does not enlarge a smaller image");
 
+        view = new EditView(new RectangleF(10, 20, 400, 300), new Size(800, 400));
+        view.SetStage(new RectangleF(0, 0, 1000, 800));
+        Check(view.FitScale == 1f && view.Scale == 1f && view.ImageRect == new RectangleF(100, 200, 800, 400),
+            "enlarging the stage of an unzoomed view grows the image up to actual size and centers it");
+        view.SetStage(new RectangleF(0, 0, 200, 300));
+        Check(view.FitScale == 0.25f && view.Scale == 0.25f && view.ImageRect == new RectangleF(0, 100, 200, 100),
+            "shrinking the stage of an unzoomed view shrinks the image");
+        view = new EditView(new RectangleF(10, 20, 400, 300), new Size(4000, 2000));
+        view.Zoom(new PointF(160, 170), 8);
+        float zoomed = view.Scale;
+        PointF middle = view.ToImage(new PointF(210, 170));
+        view.SetStage(new RectangleF(0, 0, 600, 500));
+        Check(view.Scale == zoomed && Near(view.ToImage(new PointF(300, 250)), middle),
+            "a zoomed view keeps its scale and the image point at the stage center");
+        view.SetStage(new RectangleF(5, 5, 300, 200));
+        Check(view.Scale == zoomed && Near(view.ToImage(new PointF(155, 105)), middle),
+            "shrinking the stage of a zoomed view keeps the center point too");
+
         Rectangle workArea = new Rectangle(-1000, 100, 1001, 703);
         Rectangle center = new Rectangle(-800, 240, 601, 422);
         Check(EditLayout.PlaceWindow(workArea, 0, 1) == center, "window is rounded to sixty percent and centered on its monitor");

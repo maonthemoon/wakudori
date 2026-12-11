@@ -17,6 +17,7 @@ namespace Wakudori
         private readonly List<BarButton> toolButtons = new List<BarButton>();
         private readonly List<BarButton> swatches = new List<BarButton>();
         private readonly List<Rectangle> separators = new List<Rectangle>();
+        private readonly List<int> separatorXs = new List<int>();
         private BarButton widthButton;
         private BarButton fillButton;
         private BarButton sizeButton;
@@ -25,7 +26,7 @@ namespace Wakudori
         private void BuildToolbar()
         {
             // 狭い作業領域でも右端の操作と色が重ならないように, 必要なときだけ帯を詰める.
-            toolbarScale = Math.Min(UiScale, toolbar.Width / (float)ToolbarWidth96);
+            toolbarScale = ToolbarScale();
             int x = 6;
             AddToolButton(ref x, BarIcon.Select, "選択", null);
             AddToolButton(ref x, BarIcon.Pen, "ペン", EditPartKind.Pen);
@@ -40,7 +41,7 @@ namespace Wakudori
             for (int i = 0; i < EditDefaults.Colors.Count; i++)
             {
                 int index = i;
-                BarButton button = AddBarButton(BarIcon.Swatch, ColorNames[index], BarBounds(x, 28, 28),
+                BarButton button = AddBarButton(BarIcon.Swatch, ColorNames[index], x, 28, 28,
                     delegate { SelectColor(index); });
                 button.Swatch = EditDefaults.Colors[index];
                 swatches.Add(button);
@@ -48,13 +49,33 @@ namespace Wakudori
             }
 
             AddSeparator(ref x);
-            widthButton = AddBarButton(BarIcon.Width, "太さ", BarBounds(x, 28, 28), ShowWidthOptions);
-            fillButton = AddBarButton(BarIcon.Fill, "塗り", BarBounds(x + 30, 28, 28), ShowFillOptions);
-            sizeButton = AddBarButton(BarIcon.Size, "文字のサイズ", BarBounds(x, 44, 24), ShowSizeOptions);
-            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", BarBounds(-94, 28, 28), CopyEditedImage);
-            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", BarBounds(-64, 28, 28), SaveEditedImage);
-            AddBarButton(BarIcon.Close, "閉じる", BarBounds(-34, 28, 28), Close);
+            widthButton = AddBarButton(BarIcon.Width, "太さ", x, 28, 28, ShowWidthOptions);
+            fillButton = AddBarButton(BarIcon.Fill, "塗り", x + 30, 28, 28, ShowFillOptions);
+            sizeButton = AddBarButton(BarIcon.Size, "文字のサイズ", x, 44, 24, ShowSizeOptions);
+            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", -94, 28, 28, CopyEditedImage);
+            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", -64, 28, 28, SaveEditedImage);
+            AddBarButton(BarIcon.Close, "閉じる", -34, 28, 28, Close);
             UpdateToolbar();
+        }
+
+        private float ToolbarScale()
+        {
+            return Math.Min(UiScale, toolbar.Width / (float)ToolbarWidth96);
+        }
+
+        // 窓の大きさが変わったとき. ボタンは作り直さず, 位置と大きさだけ計算し直す(右端の3つは右端に付いていく).
+        private void LayoutToolbar()
+        {
+            toolbarScale = ToolbarScale();
+            foreach (Control control in Controls)
+            {
+                BarButton button = control as BarButton;
+                if (button == null) continue;
+                button.Bounds = BarBounds(button.BarX, button.BarWidth, button.BarHeight);
+                button.SetScale(toolbarScale);
+            }
+            separators.Clear();
+            foreach (int x in separatorXs) separators.Add(BarBounds(x + 4, 1, 22));
         }
 
         private Rectangle BarBounds(int x, int width, int height)
@@ -68,21 +89,29 @@ namespace Wakudori
 
         private void AddSeparator(ref int x)
         {
+            separatorXs.Add(x);
             separators.Add(BarBounds(x + 4, 1, 22));
             x += 11;
         }
 
         private void AddToolButton(ref int x, BarIcon icon, string title, EditPartKind? kind)
         {
-            BarButton button = AddBarButton(icon, title, BarBounds(x, 28, 28), delegate { SelectTool(kind); });
+            BarButton button = AddBarButton(icon, title, x, 28, 28, delegate { SelectTool(kind); });
             button.Tag = kind;
             toolButtons.Add(button);
             x += 30;
         }
 
-        private BarButton AddBarButton(BarIcon icon, string title, Rectangle bounds, Action action)
+        private BarButton AddBarButton(BarIcon icon, string title, int x, int width, int height, Action action)
         {
-            BarButton button = new BarButton(icon, toolbarScale) { Bounds = bounds, AccessibleName = title };
+            BarButton button = new BarButton(icon, toolbarScale)
+            {
+                Bounds = BarBounds(x, width, height),
+                AccessibleName = title,
+                BarX = x,
+                BarWidth = width,
+                BarHeight = height
+            };
             if (action != null)
                 button.MouseClick += delegate(object sender, MouseEventArgs e)
                 {
@@ -125,12 +154,29 @@ namespace Wakudori
         private sealed class BarButton : Control
         {
             private readonly BarIcon icon;
-            private readonly float scale;
-            private readonly Font sizeFont;
+            private float scale;
+            private Font sizeFont;
             private bool active;
             private bool hot;
 
             public Color Swatch { get; set; }
+
+            // 96 DPIで帯の左端(負なら右端)から数えた位置と大きさ. 帯の大きさが変わったときの置き直しに使う.
+            public int BarX { get; set; }
+            public int BarWidth { get; set; }
+            public int BarHeight { get; set; }
+
+            public void SetScale(float value)
+            {
+                if (scale == value) return;
+                scale = value;
+                if (sizeFont != null)
+                {
+                    sizeFont.Dispose();
+                    sizeFont = Theme.Body(12 * scale);
+                }
+                Invalidate();
+            }
 
             public bool Active
             {

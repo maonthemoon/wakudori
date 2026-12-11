@@ -77,12 +77,12 @@ public static class E2E
         Thread.Sleep(100);
     }
 
-    // 修飾キーと左ボタンを押したまま, 途中を通って動かす.
+    // 修飾キー(0なら無し)と左ボタンを押したまま, 途中を通って動かす.
     public static void Drag(int x1, int y1, int x2, int y2, byte modifier)
     {
         const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004;
         if (!SetCursorPos(x1, y1)) throw new InvalidOperationException("ドラッグの始点に移動できません");
-        keybd_event(modifier, 0, 0, UIntPtr.Zero);
+        if (modifier != 0) keybd_event(modifier, 0, 0, UIntPtr.Zero);
         Thread.Sleep(50);
         mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
         try
@@ -100,7 +100,7 @@ public static class E2E
         {
             mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
             Thread.Sleep(50);
-            keybd_event(modifier, 0, KEYUP, UIntPtr.Zero);
+            if (modifier != 0) keybd_event(modifier, 0, KEYUP, UIntPtr.Zero);
         }
     }
 
@@ -452,6 +452,17 @@ try {
         Check "1c Eでクリップボードに画像をコピーする" (
             Wait-Until { [System.Windows.Forms.Clipboard]::ContainsImage() })
         Save-Screen "1c-open"
+
+        # 窓の右下の角の少し内側から右へ120px, 下へ80px引くと, 窓の大きさが変わる.
+        $before = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        $cornerX = $before.Right - 3
+        $cornerY = $before.Bottom - 3
+        [E2E]::Drag($cornerX, $cornerY, ($cornerX + 120), ($cornerY + 80), 0)
+        $after = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        Check "1c 窓の右下の角を引くと大きさが変わる" (
+            (($after.Right - $after.Left) - ($before.Right - $before.Left)) -ge 100 -and
+            (($after.Bottom - $after.Top) - ($before.Bottom - $before.Top)) -ge 60)
+        Save-Screen "1c-resized"
 
         [E2E]::Press($VK.A)
         Check "1c 撮影キーを押しても編集の窓に留まり保存しない" (-not (Wait-Until {

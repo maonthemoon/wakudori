@@ -10,6 +10,17 @@ namespace Wakudori
         private const int WM_NCHITTEST = 0x0084;
         private const int HTCLIENT = 1;
         private const int HTCAPTION = 2;
+        private const int HTLEFT = 10;
+        private const int HTRIGHT = 11;
+        private const int HTTOP = 12;
+        private const int HTTOPLEFT = 13;
+        private const int HTTOPRIGHT = 14;
+        private const int HTBOTTOM = 15;
+        private const int HTBOTTOMLEFT = 16;
+        private const int HTBOTTOMRIGHT = 17;
+        private const int ResizeEdge96 = 6;    // 縁のうち外側の, 大きさを変えられる幅
+        private const int ResizeCorner96 = 16; // 角から, 斜めに変えられる範囲
+        private const int MinStageHeight96 = 160;
         private const int HandleSize96 = 12; // つまみをつかめる広さ(描く丸は直径10〜12. H24)
 
         private enum DragKind { None, Pan, Move, Resize, Pen, Shape, Hide }
@@ -17,8 +28,9 @@ namespace Wakudori
         private readonly Bitmap original;
         private readonly EditDoc doc;
         private readonly EditView view;
-        private readonly Rectangle toolbar;
-        private readonly Rectangle stage;
+        private Rectangle toolbar;
+        private Rectangle stage;
+        private bool layoutReady; // コンストラクターが終わるまでは大きさが変わっても置き直さない
 
         // 編集した画像を保存するときに使う, 撮影時点の情報.
         private readonly DateTime capturedAt;
@@ -64,6 +76,9 @@ namespace Wakudori
             doc = new EditDoc(image.Size, UiScale);
             view = new EditView(stage, image.Size);
             BuildToolbar();
+            MinimumSize = new Size(Math.Min(Width, S(ToolbarWidth96) + border * 2),
+                Math.Min(Height, border * 2 + S(44) + S(MinStageHeight96)));
+            layoutReady = true;
             outputFlash.Tick += delegate
             {
                 outputFlash.Stop();
@@ -93,8 +108,51 @@ namespace Wakudori
 
             long pos = m.LParam.ToInt64();
             Point p = PointToClient(new Point(unchecked((short)pos), unchecked((short)(pos >> 16))));
+            int resize = ResizeHit(p);
+            if (resize != 0)
+            {
+                m.Result = new IntPtr(resize);
+                return;
+            }
             if (!stage.Contains(p) && GetChildAtPoint(p) == null)
                 m.Result = new IntPtr(HTCAPTION);
+        }
+
+        // 外周の縁の外側が大きさを変える所. 内側は窓を動かす所のまま. 当たらなければ0.
+        private int ResizeHit(Point p)
+        {
+            int edge = S(ResizeEdge96), corner = S(ResizeCorner96);
+            bool left = p.X < edge, right = p.X >= ClientSize.Width - edge;
+            bool top = p.Y < edge, bottom = p.Y >= ClientSize.Height - edge;
+            if (!left && !right && !top && !bottom) return 0;
+
+            bool nearLeft = p.X < corner, nearRight = p.X >= ClientSize.Width - corner;
+            bool nearTop = p.Y < corner, nearBottom = p.Y >= ClientSize.Height - corner;
+            if ((left || top) && nearLeft && nearTop) return HTTOPLEFT;
+            if ((right || top) && nearRight && nearTop) return HTTOPRIGHT;
+            if ((left || bottom) && nearLeft && nearBottom) return HTBOTTOMLEFT;
+            if ((right || bottom) && nearRight && nearBottom) return HTBOTTOMRIGHT;
+            if (left) return HTLEFT;
+            if (right) return HTRIGHT;
+            if (top) return HTTOP;
+            return HTBOTTOM;
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (!layoutReady || WindowState == FormWindowState.Minimized) return;
+
+            int border = S(12);
+            toolbar = new Rectangle(border, border, ClientSize.Width - border * 2, S(44));
+            stage = Rectangle.FromLTRB(toolbar.Left, toolbar.Bottom, toolbar.Right, ClientSize.Height - border);
+            if (stage.Width <= 0 || stage.Height <= 0) return;
+
+            if (optionsPopup != null) optionsPopup.Close();
+            view.SetStage(stage);
+            LayoutToolbar();
+            if (textEditor != null) PlaceTextEditor();
+            Invalidate();
         }
 
         private void SelectTool(EditPartKind? kind)

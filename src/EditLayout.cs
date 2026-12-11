@@ -6,7 +6,7 @@ namespace Wakudori
     internal sealed class EditView
     {
         private readonly Size imageSize;
-        private readonly RectangleF stage;
+        private RectangleF stage;
         private PointF origin;
         private bool reachedStandardMinimum;
 
@@ -34,9 +34,32 @@ namespace Wakudori
             PointF anchor = ToImage(cursor);
             float requested = Scale * (float)Math.Pow(1.25, steps);
             if (requested >= 0.1f) reachedStandardMinimum = true;
-            float minimum = FitScale >= 0.1f || reachedStandardMinimum ? Math.Max(FitScale, 0.1f) : FitScale;
-            Scale = (float)Math.Max(minimum, Math.Min(4, requested));
+            Scale = (float)Math.Max(MinimumScale(), Math.Min(4, requested));
             SetOrigin(cursor.X - anchor.X * Scale, cursor.Y - anchor.Y * Scale);
+        }
+
+        private float MinimumScale()
+        {
+            return FitScale >= 0.1f || reachedStandardMinimum ? Math.Max(FitScale, 0.1f) : FitScale;
+        }
+
+        // 窓の大きさが変わって台が変わったとき. 拡大・縮小していなければ新しい台に合わせ直し,
+        // していれば倍率と, 台の中心に見えていた画像の点を保つ.
+        public void SetStage(RectangleF newStage)
+        {
+            if (newStage.Width <= 0 || newStage.Height <= 0) throw new ArgumentOutOfRangeException("newStage");
+            bool fitted = Scale == FitScale;
+            PointF center = ToImage(new PointF(stage.Left + stage.Width / 2, stage.Top + stage.Height / 2));
+            stage = newStage;
+            FitScale = Math.Min(1f, Math.Min(stage.Width / imageSize.Width, stage.Height / imageSize.Height));
+            if (fitted)
+            {
+                Scale = FitScale;
+                SetOrigin(stage.Left, stage.Top);
+                return;
+            }
+            Scale = Math.Max(Scale, MinimumScale());
+            SetOrigin(stage.Left + stage.Width / 2 - center.X * Scale, stage.Top + stage.Height / 2 - center.Y * Scale);
         }
 
         public void Pan(float dx, float dy)
