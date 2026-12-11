@@ -560,6 +560,53 @@ try {
     }
     } ([ref]$false)
 
+    # 1e. 編集の窓の最大化と元に戻す. ほかのソフトが前面のときのEscでは閉じない.
+    Invoke-Case "1e" {
+        Check "1e 選択画面が開く" (Open-Selection) -Required
+        [E2E]::Press($VK.E)
+        Check "1e Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
+        $window = [E2E]::ForegroundWindow($script:proc.Id)
+        $normal = [E2E]::WindowBounds($window)
+
+        # 帯の右端は 閉じる(幅28), 最大化(28), 最小化(28)が30ずつで並び, 右の余白は6. 拡大率は100%として扱う.
+        # 閉じるのボタンの中心は窓の右から 縁12 + 余白6 + 14, 最大化はその30左.
+        $workArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [E2E]::Click(($normal.Right - 12 - 6 - 14 - 30), ($normal.Top + 12 + 22))
+        $maximized = Wait-Until {
+            $b = [E2E]::WindowBounds($window)
+            [Math]::Abs($b.Left - $workArea.Left) -le 2 -and [Math]::Abs($b.Top - $workArea.Top) -le 2 -and
+            [Math]::Abs($b.Right - $workArea.Right) -le 2 -and [Math]::Abs($b.Bottom - $workArea.Bottom) -le 2
+        }
+        Check "1e 最大化のボタンで窓が作業領域いっぱいになる" $maximized
+        Save-Screen "1e-maximized"
+
+        # 最大化中は縁がなく, 帯が窓の上端から始まる. 同じ位置のボタンは「元に戻す」.
+        $max = [E2E]::WindowBounds($window)
+        [E2E]::Click(($max.Right - 6 - 14 - 30), ($max.Top + 22))
+        $restored = Wait-Until {
+            $b = [E2E]::WindowBounds($window)
+            [Math]::Abs($b.Left - $normal.Left) -le 2 -and [Math]::Abs($b.Top - $normal.Top) -le 2 -and
+            [Math]::Abs($b.Right - $normal.Right) -le 2 -and [Math]::Abs($b.Bottom - $normal.Bottom) -le 2
+        }
+        Check "1e 元に戻すのボタンで元の位置と大きさに戻る" $restored
+
+        # 前面がほかのソフトのときは, Escを押しても編集の窓は閉じない.
+        $background = New-Object System.Windows.Forms.Form
+        try {
+            Show-TestBackground $background
+            $background.Activate()
+            $inBackground = Wait-Until { [E2E]::ForegroundWindow($script:proc.Id) -eq [IntPtr]::Zero }
+            Check "1e 前面の窓がWakudoriの窓でない" $inBackground -Required
+            [E2E]::Press($VK.Esc)
+            Start-Sleep -Seconds 1
+            Check "1e ほかのソフトが前面のときのEscでは編集の窓は閉じない" (Test-Edit)
+        }
+        finally {
+            $background.Close()
+            $background.Dispose()
+        }
+    } ([ref]$false)
+
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない
     Write-Settings "q"
     $n = Get-Shots

@@ -21,6 +21,7 @@ namespace Wakudori
         public const uint SWP_NOOWNERZORDER = 0x0200;
 
         public const int WM_DPICHANGED = 0x02E0;
+        public const int WM_GETMINMAXINFO = 0x0024;
         public const int WM_CANCELMODE = 0x001F;
         public const int WM_HOTKEY = 0x0312;
         public const int WM_KEYDOWN = 0x0100;
@@ -55,6 +56,34 @@ namespace Wakudori
             public int X;
             public int Y;
             public POINT(int x, int y) { X = x; Y = y; }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MINMAXINFO
+        {
+            public POINT ptReserved;
+            public POINT ptMaxSize;
+            public POINT ptMaxPosition;
+            public POINT ptMinTrackSize;
+            public POINT ptMaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
         }
 
         public const int GUI_INMENUMODE = 0x00000004;
@@ -192,6 +221,12 @@ namespace Wakudori
 
         [DllImport("user32.dll")]
         public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
 
         [DllImport("shcore.dll")]
         public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);

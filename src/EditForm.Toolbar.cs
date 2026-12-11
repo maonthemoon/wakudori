@@ -8,9 +8,9 @@ namespace Wakudori
 {
     internal sealed partial class EditForm
     {
-        private const int ToolbarWidth96 = 618;
+        private const int ToolbarWidth96 = 689; // 右端の区切り(11)と最小化・最大化(30×2)の分を含む
 
-        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Close, Swatch }
+        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Minimize, Maximize, Restore, Close, Swatch }
 
         private static readonly string[] ColorNames = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
         private readonly ToolTip toolbarTips = new ToolTip();
@@ -21,6 +21,7 @@ namespace Wakudori
         private BarButton widthButton;
         private BarButton fillButton;
         private BarButton sizeButton;
+        private BarButton maximizeButton;
         private float toolbarScale;
 
         private void BuildToolbar()
@@ -52,10 +53,31 @@ namespace Wakudori
             widthButton = AddBarButton(BarIcon.Width, "太さ", x, 28, 28, ShowWidthOptions);
             fillButton = AddBarButton(BarIcon.Fill, "塗り", x + 30, 28, 28, ShowFillOptions);
             sizeButton = AddBarButton(BarIcon.Size, "文字のサイズ", x, 44, 24, ShowSizeOptions);
-            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", -94, 28, 28, CopyEditedImage);
-            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", -64, 28, 28, SaveEditedImage);
+            // 右端は左から コピー, 保存, 区切り, 最小化, 最大化(元に戻す), 閉じる(右の余白6, 30ずつ).
+            AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", -164, 28, 28, CopyEditedImage);
+            AddBarButton(BarIcon.Save, "保存(Ctrl+S)", -134, 28, 28, SaveEditedImage);
+            int rightX = -105;
+            AddSeparator(ref rightX);
+            AddBarButton(BarIcon.Minimize, "最小化", -94, 28, 28, delegate { WindowState = FormWindowState.Minimized; });
+            maximizeButton = AddBarButton(BarIcon.Maximize, "最大化", -64, 28, 28, ToggleMaximize);
             AddBarButton(BarIcon.Close, "閉じる", -34, 28, 28, Close);
             UpdateToolbar();
+        }
+
+        private void ToggleMaximize()
+        {
+            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        }
+
+        // Win+↑やタイトルのダブルクリックでの切り替えにも付いていくよう, 窓の状態から絵と説明を決める.
+        private void UpdateMaximizeButton()
+        {
+            if (maximizeButton == null) return;
+            bool maximized = WindowState == FormWindowState.Maximized;
+            string title = maximized ? "元に戻す" : "最大化";
+            maximizeButton.Icon = maximized ? BarIcon.Restore : BarIcon.Maximize;
+            maximizeButton.AccessibleName = title;
+            toolbarTips.SetToolTip(maximizeButton, title);
         }
 
         private float ToolbarScale()
@@ -153,13 +175,24 @@ namespace Wakudori
 
         private sealed class BarButton : Control
         {
-            private readonly BarIcon icon;
+            private BarIcon icon;
             private float scale;
             private Font sizeFont;
             private bool active;
             private bool hot;
 
             public Color Swatch { get; set; }
+
+            public BarIcon Icon
+            {
+                get { return icon; }
+                set
+                {
+                    if (icon == value) return;
+                    icon = value;
+                    Invalidate();
+                }
+            }
 
             // 96 DPIで帯の左端(負なら右端)から数えた位置と大きさ. 帯の大きさが変わったときの置き直しに使う.
             public int BarX { get; set; }
@@ -245,9 +278,10 @@ namespace Wakudori
                     return;
                 }
 
-                // 右上のコピー, 保存, 閉じるだけ, カーソルが乗っている間に地を描く.
+                // 右上のコピー, 保存, 最小化, 最大化, 閉じるだけ, カーソルが乗っている間に地を描く.
                 bool close = icon == BarIcon.Close;
-                if (hot && (icon == BarIcon.Copy || icon == BarIcon.Save || close))
+                if (hot && (icon == BarIcon.Copy || icon == BarIcon.Save || icon == BarIcon.Minimize ||
+                    icon == BarIcon.Maximize || icon == BarIcon.Restore || close))
                     using (GraphicsPath bg = Theme.RoundedRect(ClientRectangle, 6 * scale))
                     using (SolidBrush hotBrush = new SolidBrush(close ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Theme.BgMuted))
                         g.FillPath(hotBrush, bg);
@@ -386,6 +420,25 @@ namespace Wakudori
                         path.AddLines(new[] { new PointF(4.5f, 6.5f), new PointF(8, 10), new PointF(11.5f, 6.5f) });
                         path.StartFigure();
                         path.AddLine(3, 13.5f, 13, 13.5f);
+                        break;
+                    case BarIcon.Minimize:
+                        path.AddLine(3.5f, 8.5f, 12.5f, 8.5f);
+                        break;
+                    case BarIcon.Maximize:
+                        using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(3.5f, 3.5f, 9, 9), 1))
+                            g.DrawPath(pen, rect);
+                        return;
+                    case BarIcon.Restore:
+                        using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(3.5f, 5.5f, 7, 7), 1))
+                            g.DrawPath(pen, rect);
+                        // 後ろの窓: 前の窓の右上にのぞく鉤形(丸み1).
+                        path.AddLine(5.5f, 5.5f, 5.5f, 4.5f);
+                        path.AddArc(5.5f, 3.5f, 2, 2, 180, 90);
+                        path.AddLine(6.5f, 3.5f, 11.5f, 3.5f);
+                        path.AddArc(10.5f, 3.5f, 2, 2, 270, 90);
+                        path.AddLine(12.5f, 4.5f, 12.5f, 9.5f);
+                        path.AddArc(10.5f, 8.5f, 2, 2, 0, 90);
+                        path.AddLine(11.5f, 10.5f, 10.5f, 10.5f);
                         break;
                     case BarIcon.Close:
                         path.AddLine(4, 4, 12, 12);

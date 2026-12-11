@@ -59,7 +59,8 @@ namespace Wakudori
 
             StartPosition = FormStartPosition.Manual;
             TopMost = false;
-            MaximizeBox = false;
+            MaximizeBox = true;
+            MinimizeBox = true;
             Text = "Wakudori - 編集";
             BackColor = Theme.BgSubtle;
             ImeMode = ImeMode.Disable;
@@ -104,6 +105,11 @@ namespace Wakudori
             }
 
             base.WndProc(ref m);
+            if (m.Msg == NativeMethods.WM_GETMINMAXINFO)
+            {
+                FitMaximizedToWorkArea(m.LParam);
+                return;
+            }
             if (m.Msg != WM_NCHITTEST || m.Result != new IntPtr(HTCLIENT)) return;
 
             long pos = m.LParam.ToInt64();
@@ -118,9 +124,34 @@ namespace Wakudori
                 m.Result = new IntPtr(HTCAPTION);
         }
 
+        // 枠のない窓は最大化するとタスクバーまで覆うので, 窓があるモニターの作業領域に合わせる.
+        // ptMinTrackSizeなどはbase.WndProcが入れた(MinimumSizeの)ままにし, 最大化の位置と大きさだけ書き換える.
+        private void FitMaximizedToWorkArea(IntPtr lParam)
+        {
+            IntPtr monitor = NativeMethods.MonitorFromWindow(Handle, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            NativeMethods.MONITORINFO info = new NativeMethods.MONITORINFO();
+            info.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(NativeMethods.MONITORINFO));
+            if (monitor == IntPtr.Zero || !NativeMethods.GetMonitorInfo(monitor, ref info)) return;
+
+            NativeMethods.MINMAXINFO mmi = (NativeMethods.MINMAXINFO)System.Runtime.InteropServices.Marshal.PtrToStructure(
+                lParam, typeof(NativeMethods.MINMAXINFO));
+            mmi.ptMaxPosition = new NativeMethods.POINT(
+                info.rcWork.Left - info.rcMonitor.Left, info.rcWork.Top - info.rcMonitor.Top);
+            mmi.ptMaxSize = new NativeMethods.POINT(
+                info.rcWork.Right - info.rcWork.Left, info.rcWork.Bottom - info.rcWork.Top);
+            System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, lParam, false);
+        }
+
+        // 最大化している間は縁をなくして, 帯と台を作業領域いっぱいに広げる.
+        private int BorderWidth()
+        {
+            return WindowState == FormWindowState.Maximized ? 0 : S(12);
+        }
+
         // 外周の縁の外側が大きさを変える所. 内側は窓を動かす所のまま. 当たらなければ0.
         private int ResizeHit(Point p)
         {
+            if (WindowState != FormWindowState.Normal) return 0; // 最大化中は大きさを変えられない
             int edge = S(ResizeEdge96), corner = S(ResizeCorner96);
             bool left = p.X < edge, right = p.X >= ClientSize.Width - edge;
             bool top = p.Y < edge, bottom = p.Y >= ClientSize.Height - edge;
@@ -143,9 +174,10 @@ namespace Wakudori
             base.OnSizeChanged(e);
             if (!layoutReady || WindowState == FormWindowState.Minimized) return;
 
-            int border = S(12);
+            int border = BorderWidth();
             toolbar = new Rectangle(border, border, ClientSize.Width - border * 2, S(44));
             stage = Rectangle.FromLTRB(toolbar.Left, toolbar.Bottom, toolbar.Right, ClientSize.Height - border);
+            UpdateMaximizeButton();
             if (stage.Width <= 0 || stage.Height <= 0) return;
 
             if (optionsPopup != null) optionsPopup.Close();
