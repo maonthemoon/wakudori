@@ -957,20 +957,31 @@ try {
             $region = @{ name = "request-test"; x = ($b.X + 200); y = ($b.Y + 200); width = 100; height = 80 }
             @{ regions = @($region) } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $regionsPath
 
-            $hiddenPng = Join-Path $shots "request-hidden.png"
-            $code = [E2E]::RequestCapture("capture=request-test`nout=$hiddenPng`nhide=$($cover.Handle.ToInt64())")
-            Check "6 常駐に頼むと成功(0)が返る($code)" ($code -eq 0) -Required
-            $png = [System.Drawing.Bitmap]::new($hiddenPng)
-            try { $c = $png.GetPixel(50, 40); $size = $png.Size } finally { $png.Dispose() }
-            Check "6 撮った画像は範囲の大きさ($size)" ($size.Width -eq 100 -and $size.Height -eq 80)
-            Check "6 頼んだ窓が範囲に重なっていれば, 隠して後ろを撮る($c)" ($c.R -ge 240 -and $c.G -ge 240 -and $c.B -ge 240)
-            Check "6 撮った後, 頼んだ窓は見えている" ([E2E]::IsWindowVisible($cover.Handle))
+            # 撮った画像は保存先($shots)の外に置く. 後のケースは$shotsの最新のPNGでregions.jsonの書き込みを待つため
+            $requestDir = Join-Path ([IO.Path]::GetTempPath()) "wakudori-request"
+            New-Item -ItemType Directory -Force -Path $requestDir | Out-Null
+            function Request-Center([string]$name, [string]$extra) {
+                $png = Join-Path $requestDir "$name.png"
+                $code = [E2E]::RequestCapture("capture=request-test`nout=$png$extra")
+                if ($code -ne 0) { return @{ Code = $code } }
+                $bmp = [System.Drawing.Bitmap]::new($png)
+                try { return @{ Code = $code; Color = $bmp.GetPixel(50, 40); Size = $bmp.Size } } finally { $bmp.Dispose() }
+            }
 
-            $coveredPng = Join-Path $shots "request-covered.png"
-            $code = [E2E]::RequestCapture("capture=request-test`nout=$coveredPng")
-            $png = [System.Drawing.Bitmap]::new($coveredPng)
-            try { $c = $png.GetPixel(50, 40) } finally { $png.Dispose() }
-            Check "6 隠す窓を渡さなければ, 重なった窓ごと撮る($code, $c)" ($code -eq 0 -and (Test-Red $c))
+            $r = Request-Center "covered" ""
+            Check "6 常駐に頼むと成功(0)が返る($($r.Code))" ($r.Code -eq 0) -Required
+            Check "6 撮った画像は範囲の大きさ($($r.Size))" ($r.Size.Width -eq 100 -and $r.Size.Height -eq 80)
+            Check "6 隠す窓を渡さなければ, 重なった窓ごと撮る($($r.Color))" (Test-Red $r.Color)
+
+            $r = Request-Center "hidden" "`nhide=$($cover.Handle.ToInt64())"
+            Check "6 頼んだ窓が範囲に重なっていれば, 隠して後ろを撮る($($r.Code), $($r.Color))" (
+                $r.Code -eq 0 -and $r.Color.R -ge 240 -and $r.Color.G -ge 240 -and $r.Color.B -ge 240)
+            Check "6 撮った後, 頼んだ窓は見えている" ([E2E]::IsWindowVisible($cover.Handle))
+            # 頼んだ側は返事を待つ間は描き直さないので, 戻ったあとに描かせてから確かめる
+            $cover.Refresh()
+            [System.Windows.Forms.Application]::DoEvents()
+            $r = Request-Center "again" ""
+            Check "6 隠した窓は元に戻っていて, また写る($($r.Color))" ($r.Code -eq 0 -and (Test-Red $r.Color))
 
             Check "6 ない範囲の名前には2が返る" ([E2E]::RequestCapture("capture=no-such-region") -eq 2)
             Check "6 読めない頼みには1が返る" ([E2E]::RequestCapture("capture=request-test`nfoo=1") -eq 1)
@@ -979,6 +990,7 @@ try {
         finally {
             $cover.Dispose()
             $background.Dispose()
+            if ($requestDir) { Remove-Item $requestDir -Recurse -Force -ErrorAction SilentlyContinue }
         }
     } ([ref]$false)
 
