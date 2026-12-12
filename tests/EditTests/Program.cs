@@ -197,6 +197,40 @@ internal static class Program
         Check(!doc.Redo() && doc.Parts[0].Color == Color.Blue, "a new edit discards redo");
     }
 
+    // 塗りは次の1つだけ. 2つ目からの図形はいつも塗りなし
+    private static void FillDoesNotStick()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        Check(doc.Defaults.FillColor.IsEmpty && Shape(doc, EditPartKind.Rect).FillColor.IsEmpty, "shapes start unfilled");
+        doc.SetFillColor(Color.Yellow);
+        EditPart first = Shape(doc, EditPartKind.Rect);
+        doc.Add(first);
+        Check(first.FillColor == Color.Yellow, "fill chosen with no selection applies to the next shape");
+        doc.Select(null);
+        EditPart second = Shape(doc, EditPartKind.Ellipse);
+        doc.Add(second);
+        Check(second.FillColor.IsEmpty && doc.Defaults.FillColor.IsEmpty, "the shape after that is unfilled again");
+
+        doc.Select(first);
+        doc.SetFillColor(Color.Green);
+        doc.Select(null);
+        EditPart third = Shape(doc, EditPartKind.Triangle);
+        Check(first.FillColor == Color.Green && third.FillColor.IsEmpty, "changing the fill of a selected shape does not change the next shape");
+
+        doc.SetFillColor(Color.Red);
+        EditPart pen = EditPart.CreatePen(new PointF(10, 80), doc.Defaults);
+        pen.AddPoint(new PointF(80, 80));
+        doc.Add(pen);
+        Check(Shape(doc, EditPartKind.Rect).FillColor.IsEmpty, "a pending fill is dropped when a non-shape is placed first");
+
+        doc.SetFillColor(Color.Red);
+        EditPart hidden = EditPart.FromDrag(EditPartKind.Rect, new PointF(0, 0), new PointF(20, 30), doc.Defaults, true, true);
+        doc.Add(hidden);
+        Check(hidden.FillColor.ToArgb() == Color.Black.ToArgb() && Shape(doc, EditPartKind.Rect).FillColor.IsEmpty,
+            "a Shift rectangle stays black and also uses up the pending fill");
+        Check(doc.Undo() && Shape(doc, EditPartKind.Rect).FillColor.IsEmpty, "undo does not bring back a used fill");
+    }
+
     private static void StylesAndText()
     {
         EditDoc doc = new EditDoc(new Size(200, 100), 1.25f);
@@ -348,6 +382,7 @@ internal static class Program
         Moving();
         History();
         StylesAndText();
+        FillDoesNotStick();
         ViewAndWindow();
         ClickDoesNotChangeHistory();
         PenClickAndOutsidePoints();

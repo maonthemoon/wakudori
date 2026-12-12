@@ -515,6 +515,7 @@ namespace Wakudori
                 outputFlash.Dispose();
                 toolbarTips.Dispose();
                 if (original != null) original.Dispose();
+                if (stageLayer != null) stageLayer.Dispose();
             }
             base.Dispose(disposing);
         }

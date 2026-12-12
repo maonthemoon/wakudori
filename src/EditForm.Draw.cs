@@ -21,25 +21,13 @@ namespace Wakudori
             RectangleF imageRect = view.ImageRect;
             GraphicsState state = g.Save();
             g.SetClip(stage, CombineMode.Intersect);
-            using (SolidBrush bg = new SolidBrush(Theme.BgMuted)) g.FillRectangle(bg, stage);
-
-            // 補間で画像の端の外を参照するときは, 端のピクセルを延ばす.
-            g.InterpolationMode = view.Scale < 1 ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            using (ImageAttributes attributes = new ImageAttributes())
-            {
-                attributes.SetWrapMode(WrapMode.TileFlipXY);
-                g.DrawImage(original, new[]
-                {
-                    imageRect.Location,
-                    new PointF(imageRect.Right, imageRect.Top),
-                    new PointF(imageRect.Left, imageRect.Bottom)
-                }, new RectangleF(PointF.Empty, original.Size), GraphicsUnit.Pixel, attributes);
-            }
-
-            g.PixelOffsetMode = PixelOffsetMode.Default;
-            using (Pen border = new Pen(Theme.Border))
-                g.DrawRectangle(border, imageRect.X - 0.5f, imageRect.Y - 0.5f, imageRect.Width + 1, imageRect.Height + 1);
+            // 台の地と画像は, 倍率と位置が変わったときだけ描き直す. 縮めた画像を高い品質で毎回描くと,
+            // ドラッグ中に描くのが追いつかず, 線や図形がカーソルから遅れて付いてくるため.
+            Bitmap layer = StageLayer(imageRect);
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(layer, new Rectangle(stage.Location, layer.Size), 0, 0, layer.Width, layer.Height, GraphicsUnit.Pixel);
+            g.CompositingMode = CompositingMode.SourceOver;
 
             GraphicsState imageState = g.Save();
             using (Matrix transform = new Matrix(view.Scale, 0, 0, view.Scale, imageRect.Left, imageRect.Top))
@@ -93,6 +81,47 @@ namespace Wakudori
                     }
                 }
             }
+        }
+
+        private Bitmap stageLayer;
+        private RectangleF stageLayerImageRect;
+
+        // 台の地, 画像, 画像の縁の線を描いた絵. 台の大きさか画像の倍率・位置が変わったら作り直す.
+        private Bitmap StageLayer(RectangleF imageRect)
+        {
+            if (stageLayer != null && stageLayer.Size == stage.Size && stageLayerImageRect == imageRect) return stageLayer;
+            if (stageLayer == null || stageLayer.Size != stage.Size)
+            {
+                if (stageLayer != null) stageLayer.Dispose();
+                stageLayer = new Bitmap(stage.Width, stage.Height, PixelFormat.Format32bppPArgb);
+            }
+            stageLayerImageRect = imageRect;
+
+            using (Graphics g = Graphics.FromImage(stageLayer))
+            {
+                g.PageUnit = GraphicsUnit.Pixel;
+                g.TranslateTransform(-stage.Left, -stage.Top);
+                using (SolidBrush bg = new SolidBrush(Theme.BgMuted)) g.FillRectangle(bg, stage);
+
+                // 補間で画像の端の外を参照するときは, 端のピクセルを延ばす.
+                g.InterpolationMode = view.Scale < 1 ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                using (ImageAttributes attributes = new ImageAttributes())
+                {
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    g.DrawImage(original, new[]
+                    {
+                        imageRect.Location,
+                        new PointF(imageRect.Right, imageRect.Top),
+                        new PointF(imageRect.Left, imageRect.Bottom)
+                    }, new RectangleF(PointF.Empty, original.Size), GraphicsUnit.Pixel, attributes);
+                }
+
+                g.PixelOffsetMode = PixelOffsetMode.Default;
+                using (Pen border = new Pen(Theme.Border))
+                    g.DrawRectangle(border, imageRect.X - 0.5f, imageRect.Y - 0.5f, imageRect.Width + 1, imageRect.Height + 1);
+            }
+            return stageLayer;
         }
 
         private void Redraw()

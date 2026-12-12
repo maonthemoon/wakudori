@@ -109,6 +109,9 @@ namespace Wakudori
             parts.Add(part);
             CommitChange();
             Select(part);
+            // 何も選んでいないときに選んだ塗りは, 次に置く部品1つだけに使う(図形でなければ使わずに捨てる).
+            // 選んだ塗りが後の図形にまで残ると, 塗りを選んだ時の状態によって塗られた図形が出たり出なかったりするため
+            Defaults.FillColor = Color.Empty;
             return true;
         }
 

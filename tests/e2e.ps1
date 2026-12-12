@@ -387,6 +387,22 @@ function Test-RedRectangle([System.Drawing.Bitmap]$bitmap) {
     return $true
 }
 
+# 画面の1点の色
+function Get-ScreenColor([int]$x, [int]$y) {
+    $bmp = New-Object System.Drawing.Bitmap 1, 1
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size 1, 1))
+        return $bmp.GetPixel(0, 0)
+    } finally {
+        $g.Dispose()
+        $bmp.Dispose()
+    }
+}
+
+# 編集の窓の赤(D62F2F)に近いか
+function Test-Red($c) { $c.R -ge 180 -and $c.G -le 90 -and $c.B -le 90 }
+
 function Show-TestBackground($form) {
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $form.FormBorderStyle = 'None'
@@ -627,6 +643,51 @@ try {
         Check "1f Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required
         [E2E]::Press($VK.Esc)
         Check "1f 保存の後のEscで確かめずに閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+    } ([ref]$false)
+
+    # 1g. 塗りは次の図形1つだけ: 何も選んでいないときに赤の塗りを選んで四角を置き, もう1つ四角を置くと, 2つ目は塗られない.
+    # 前は選んだ塗りが既定として残り, 2つ目からも塗られていた.
+    Invoke-Case "1g" {
+        Check "1g 選択画面が開く" (Open-Selection) -Required
+        [E2E]::Press($VK.E)
+        Check "1g Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
+        $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        # 帯の位置は拡大率100%として計算する. 窓が狭いと帯は縮む(EditForm.Toolbar.csのToolbarScale. 帯の幅の基準689).
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 689.0)
+        $barLeft = $bounds.Left + 12
+        $barTop = $bounds.Top + 12
+        $rectButtonX = $barLeft + [int][Math]::Round((6 + 2 * 30 + 14) * $barScale)
+        $buttonY = $barTop + 22
+        # 塗りのボタンは, 道具8つ(30ずつ), 区切り(11), 色7つ(28ずつ), 区切り(11), 太さ(30)の右.
+        $fillLeft = $barLeft + [int][Math]::Round(494 * $barScale)
+        $fillBottom = $barTop + 22 + [int][Math]::Round(14 * $barScale)
+        # 塗りの選択肢は塗りのボタンの左下から横に並ぶ: 余白6, 「なし」, クレイ, 赤(26ずつ).
+        $redX = $fillLeft + 6 + 2 * 26 + 13
+        $redY = $fillBottom + 6 + 13
+        $x = [int](($bounds.Left + $bounds.Right) / 2)
+        $y = [int](($bounds.Top + $bounds.Bottom) / 2) + 20
+
+        [E2E]::Click($rectButtonX, $buttonY)
+        [E2E]::Click(($fillLeft + [int](14 * $barScale)), $buttonY)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1g-fill-options"
+        [E2E]::Click($redX, $redY)
+        [E2E]::Drag(($x - 130), ($y - 30), ($x - 40), ($y + 30), 0)
+        [E2E]::Click($rectButtonX, $buttonY)
+        [E2E]::Drag(($x + 40), ($y - 30), ($x + 130), ($y + 30), 0)
+        [E2E]::Click(($x + 160), ($y + 60)) # 選択を外して, つまみと枠を消す
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1g-two-rects"
+        $first = Get-ScreenColor ($x - 85) $y
+        $second = Get-ScreenColor ($x + 85) $y
+        Check "1g 塗りを選んで置いた四角は赤で塗られる($first)" (Test-Red $first)
+        Check "1g 2つ目の四角は塗られない($second)" (-not (Test-Red $second))
+
+        $n = Get-Shots
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        Check "1g Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1g 保存の後のEscで閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
     } ([ref]$false)
 
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない
