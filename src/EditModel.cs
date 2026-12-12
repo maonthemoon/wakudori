@@ -125,6 +125,37 @@ namespace Wakudori
             return true;
         }
 
+        // 消しゴム(H29): 点pから届く広さradiusの中の書き込みを消す. ペンの線は届いた所だけ消して残りを分け,
+        // ほかの部品は触れたら丸ごと消す. 撮った画像は消さない. 消したらtrue.
+        // 押したときにBeginChangeを呼んでおくと, 1回のドラッグで消したものを1回の元に戻すで戻せる.
+        public bool EraseAt(PointF p, float radius)
+        {
+            bool changed = false;
+            for (int i = parts.Count - 1; i >= 0; i--)
+            {
+                EditPart part = parts[i];
+                List<EditPart> pieces;
+                if (part.EraseFromPen(p, radius, out pieces))
+                {
+                    parts.RemoveAt(i);
+                    parts.InsertRange(i, pieces);
+                    changed = true;
+                }
+                else if (part.TouchedByEraser(p, radius))
+                {
+                    parts.RemoveAt(i);
+                    if (Selected == part) Selected = null;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                CommitChange(); // 押したときのBeginChangeの後で最初に消したときだけ, 元に戻す1回分になる
+                Dirty = true;
+            }
+            return changed;
+        }
+
         // 移動・伸縮では押したときに1回呼び, その時点の部品のCloneをドラッグ中の計算に使う.
         public void BeginChange()
         {

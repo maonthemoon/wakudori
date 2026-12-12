@@ -8,9 +8,9 @@ namespace Wakudori
 {
     internal sealed partial class EditForm
     {
-        private const int ToolbarWidth96 = 689; // 右端の区切り(11)と最小化・最大化(30×2)の分を含む
+        private const int ToolbarWidth96 = 719; // 右端の区切り(11)と最小化・最大化(30×2), 消しゴム(30)の分を含む
 
-        private enum BarIcon { Select, Pen, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Minimize, Maximize, Restore, Close, Swatch }
+        private enum BarIcon { Select, Pen, Eraser, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Minimize, Maximize, Restore, Close, Swatch }
 
         private static readonly string[] ColorNames = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
         private readonly ToolTip toolbarTips = new ToolTip();
@@ -20,6 +20,7 @@ namespace Wakudori
         private readonly List<int> separatorXs = new List<int>();
         private BarButton widthButton;
         private BarButton fillButton;
+        private BarButton eraserButton;
         private BarButton sizeButton;
         private BarButton maximizeButton;
         private float toolbarScale;
@@ -31,6 +32,9 @@ namespace Wakudori
             int x = 6;
             AddToolButton(ref x, BarIcon.Select, "選択", null);
             AddToolButton(ref x, BarIcon.Pen, "ペン", EditPartKind.Pen);
+            // 消しゴム(H29)はペンの右. 部品の種類ではないので, 道具のボタンの一覧(toolButtons)には入れない.
+            eraserButton = AddBarButton(BarIcon.Eraser, "消しゴム", x, 28, 28, SelectEraser);
+            x += 30;
             AddToolButton(ref x, BarIcon.Rect, "四角", EditPartKind.Rect);
             AddToolButton(ref x, BarIcon.Ellipse, "丸", EditPartKind.Ellipse);
             AddToolButton(ref x, BarIcon.Triangle, "三角", EditPartKind.Triangle);
@@ -147,7 +151,8 @@ namespace Wakudori
         private void UpdateToolbar()
         {
             foreach (BarButton button in toolButtons)
-                button.Active = (EditPartKind?)button.Tag == tool;
+                button.Active = !eraser && (EditPartKind?)button.Tag == tool;
+            eraserButton.Active = eraser;
 
             EditPart selected = doc.Selected;
             bool textMode = tool == EditPartKind.Text || (selected != null && selected.Kind == EditPartKind.Text);
@@ -362,6 +367,14 @@ namespace Wakudori
                         return;
                     case BarIcon.Pen:
                         path.AddPolygon(new[] { new Point(3, 13), new Point(4, 10), new Point(11, 3), new Point(13, 5), new Point(6, 12) });
+                        break;
+                    case BarIcon.Eraser:
+                        // 斜めに置いた消しゴムと, その下の線. ゴムの側は区切りの線で分ける.
+                        path.AddPolygon(new[] { new PointF(6.2f, 13.5f), new PointF(2.4f, 9.7f), new PointF(8.9f, 3.2f), new PointF(12.7f, 7f) });
+                        path.StartFigure();
+                        path.AddLine(5.3f, 6.8f, 9.1f, 10.6f);
+                        path.StartFigure();
+                        path.AddLine(6.2f, 13.5f, 13.5f, 13.5f);
                         break;
                     case BarIcon.Rect:
                         path.AddRectangle(new RectangleF(2.5f, 3.5f, 11, 9));

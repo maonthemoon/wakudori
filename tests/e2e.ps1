@@ -198,7 +198,7 @@ public static class E2E
 }
 "@
 
-$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; Alt = 0x12; M = 0x4D; F12 = 0x7B; A = 0x41; B = 0x42; C = 0x43; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; One = 0x31; F2 = 0x71 }
+$VK = @{ Enter = 0x0D; Esc = 0x1B; Shift = 0x10; Ctrl = 0x11; Alt = 0x12; M = 0x4D; F12 = 0x7B; A = 0x41; B = 0x42; C = 0x43; E = 0x45; Q = 0x51; S = 0x53; W = 0x57; Z = 0x5A; One = 0x31; F2 = 0x71 }
 $cfgDir = Join-Path $env:APPDATA "Wakudori"
 $shots = Join-Path ([IO.Path]::GetTempPath()) ("wakudori-e2e-" + [Guid]::NewGuid().ToString("N"))
 $screens = $env:E2E_SCREENS
@@ -400,6 +400,25 @@ function Get-ScreenColor([int]$x, [int]$y) {
     }
 }
 
+# 点の周り(上下左右3px)に, 編集の窓の既定の色(クレイ D97757)に近い画素があるか. 縮めて表示した線は細く, 1点では外すため
+function Test-ClayNear([int]$x, [int]$y) {
+    $bmp = New-Object System.Drawing.Bitmap 7, 7
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CopyFromScreen(($x - 3), ($y - 3), 0, 0, (New-Object System.Drawing.Size 7, 7))
+        for ($i = 0; $i -lt 7; $i++) {
+            for ($j = 0; $j -lt 7; $j++) {
+                $c = $bmp.GetPixel($i, $j)
+                if ([Math]::Abs($c.R - 217) -le 40 -and [Math]::Abs($c.G - 119) -le 40 -and [Math]::Abs($c.B - 87) -le 40) { return $true }
+            }
+        }
+        return $false
+    } finally {
+        $g.Dispose()
+        $bmp.Dispose()
+    }
+}
+
 # 編集の窓の赤(D62F2F)に近いか
 function Test-Red($c) { $c.R -ge 180 -and $c.G -le 90 -and $c.B -le 90 }
 
@@ -501,8 +520,8 @@ try {
         Save-Screen "1c-drawn"
 
         # 文字の道具を選び, 台の真ん中で打つ. 打っている間の画面を残し, Enterで確定しても窓は開いたままにする.
-        # 帯の左端から, 縁12 + 帯の左の余白6 + 7つ分(28+2) + ボタンの半分14の位置が文字のボタンの中心. 拡大率は100%として扱う.
-        $textButtonX = $bounds.Left + 12 + 6 + 7 * 30 + 14
+        # 帯の左端から, 縁12 + 帯の左の余白6 + 8つ分(28+2. 選択, ペン, 消しゴム, 四角, 丸, 三角, 線, 矢印) + ボタンの半分14の位置が文字のボタンの中心. 拡大率は100%として扱う.
+        $textButtonX = $bounds.Left + 12 + 6 + 8 * 30 + 14
         $textButtonY = $bounds.Top + 12 + 22
         [E2E]::Click($textButtonX, $textButtonY)
         [E2E]::Click($x, $y)
@@ -652,14 +671,14 @@ try {
         [E2E]::Press($VK.E)
         Check "1g Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
         $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
-        # 帯の位置は拡大率100%として計算する. 窓が狭いと帯は縮む(EditForm.Toolbar.csのToolbarScale. 帯の幅の基準689).
-        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 689.0)
+        # 帯の位置は拡大率100%として計算する. 窓が狭いと帯は縮む(EditForm.Toolbar.csのToolbarScale. 帯の幅の基準719).
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 719.0)
         $barLeft = $bounds.Left + 12
         $barTop = $bounds.Top + 12
-        $rectButtonX = $barLeft + [int][Math]::Round((6 + 2 * 30 + 14) * $barScale)
+        $rectButtonX = $barLeft + [int][Math]::Round((6 + 3 * 30 + 14) * $barScale)
         $buttonY = $barTop + 22
-        # 塗りのボタンは, 道具8つ(30ずつ), 区切り(11), 色7つ(28ずつ), 区切り(11), 太さ(30)の右.
-        $fillLeft = $barLeft + [int][Math]::Round(494 * $barScale)
+        # 塗りのボタンは, 道具9つ(30ずつ), 区切り(11), 色7つ(28ずつ), 区切り(11), 太さ(30)の右.
+        $fillLeft = $barLeft + [int][Math]::Round(524 * $barScale)
         $fillBottom = $barTop + 22 + [int][Math]::Round(14 * $barScale)
         # 塗りの選択肢は塗りのボタンの左下から横に並ぶ: 余白6, 「なし」, クレイ, 赤(26ずつ).
         $redX = $fillLeft + 6 + 2 * 26 + 13
@@ -688,6 +707,54 @@ try {
         Check "1g Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required
         [E2E]::Press($VK.Esc)
         Check "1g 保存の後のEscで閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
+    } ([ref]$false)
+
+    # 1h. 消しゴム(H29): ペンの線はこすった所だけ消え, 図形は触れたら丸ごと消える. 元に戻すで戻る.
+    Invoke-Case "1h" {
+        Check "1h 選択画面が開く" (Open-Selection) -Required
+        [E2E]::Press($VK.E)
+        Check "1h Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
+        $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 719.0)
+        $barLeft = $bounds.Left + 12
+        $buttonY = $bounds.Top + 12 + 22
+        $eraserX = $barLeft + [int][Math]::Round((6 + 2 * 30 + 14) * $barScale)
+        $rectButtonX = $barLeft + [int][Math]::Round((6 + 3 * 30 + 14) * $barScale)
+        $x = [int](($bounds.Left + $bounds.Right) / 2)
+        $y = [int](($bounds.Top + $bounds.Bottom) / 2) - 10
+
+        # 開いたときはペン. 横に1本引き, 四角を1つ置く.
+        [E2E]::Drag(($x - 100), $y, ($x + 100), $y, 0)
+        [E2E]::Click($rectButtonX, $buttonY)
+        [E2E]::Drag(($x - 60), ($y + 40), ($x + 60), ($y + 90), 0)
+        [E2E]::Click($eraserX, $buttonY)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1h-before"
+        Check "1h ペンの線が引けている" ((Test-ClayNear $x $y) -and (Test-ClayNear ($x - 80) $y))
+        Check "1h 四角が置けている" (Test-ClayNear ($x - 30) ($y + 40))
+
+        # 線の真ん中を縦にこする. 四角の上の辺の真ん中をクリックする.
+        [E2E]::Drag($x, ($y - 30), $x, ($y + 20), 0)
+        [E2E]::Click($x, ($y + 40))
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1h-erased"
+        Check "1h こすった所のペンの線が消える" (-not (Test-ClayNear $x $y))
+        Check "1h こすっていない所のペンの線は残る" ((Test-ClayNear ($x - 80) $y) -and (Test-ClayNear ($x + 80) $y))
+        Check "1h 辺に触れた四角は丸ごと消える" (-not (Test-ClayNear ($x - 30) ($y + 40)))
+
+        [E2E]::Press($VK.Z, $VK.Ctrl)
+        Start-Sleep -Milliseconds 300
+        Check "1h 元に戻すと四角が戻る" (Test-ClayNear ($x - 30) ($y + 40))
+        [E2E]::Press($VK.Z, $VK.Ctrl)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1h-undone"
+        Check "1h もう一度元に戻すとペンの線がつながる" (Test-ClayNear $x $y)
+
+        $n = Get-Shots
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        Check "1h Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required
+        [E2E]::Press($VK.Esc)
+        Check "1h 保存の後のEscで閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
     } ([ref]$false)
 
     # 2. captureKeyをqにすると, 開き直すだけでQで撮れる. Aでは撮らない

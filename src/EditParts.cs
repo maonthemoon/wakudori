@@ -125,6 +125,65 @@ namespace Wakudori
             return true;
         }
 
+        // 消しゴム(H29): ペンの線のうち, 点pから届く所(radius + 線の太さの半分)を除き, 残りを続いた部分ごとの線に分ける.
+        // 届かなければfalse. 届いたらtrueで, piecesに残る線(なくなれば空)を返す.
+        internal bool EraseFromPen(PointF p, float radius, out List<EditPart> pieces)
+        {
+            pieces = null;
+            if (Kind != EditPartKind.Pen) return false;
+            float reach = radius + StrokeWidth / 2;
+            if (!Contains(RectangleF.Inflate(rect, reach, reach), p)) return false;
+            double limit = (double)reach * reach;
+
+            bool touched = points.Count == 1 && DistanceSquared(points[0], p) <= limit;
+            for (int i = 1; i < points.Count && !touched; i++)
+                touched = SegmentDistanceSquared(p, points[i - 1], points[i]) <= limit;
+            if (!touched) return false;
+
+            // 線を細かい点に分け, 届く点で切る. 点の間が粗いと, 届く所をまたいだ線が残るため.
+            pieces = new List<EditPart>();
+            List<PointF> run = new List<PointF>();
+            float step = Math.Max(0.5f, reach / 3);
+            for (int i = 1; i < points.Count; i++)
+            {
+                PointF a = points[i - 1], b = points[i];
+                int n = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(DistanceSquared(a, b)) / step));
+                for (int k = i == 1 ? 0 : 1; k <= n; k++)
+                {
+                    PointF q = new PointF(a.X + (b.X - a.X) * k / n, a.Y + (b.Y - a.Y) * k / n);
+                    if (DistanceSquared(q, p) <= limit) AddPenPiece(pieces, run);
+                    else run.Add(q);
+                }
+            }
+            AddPenPiece(pieces, run);
+            return true;
+        }
+
+        // 2点以上残っていれば, この線と同じ色と太さの線にする. 1点だけの切れ端は捨てる.
+        private void AddPenPiece(List<EditPart> pieces, List<PointF> run)
+        {
+            if (run.Count >= 2)
+            {
+                EditPart piece = new EditPart(EditPartKind.Pen, Color, StrokeWidth);
+                piece.points = new List<PointF>(run);
+                piece.Points = piece.points.AsReadOnly();
+                piece.rect = new RectangleF(run[0], SizeF.Empty);
+                foreach (PointF q in run)
+                    piece.rect = RectangleF.FromLTRB(Math.Min(piece.rect.Left, q.X), Math.Min(piece.rect.Top, q.Y),
+                        Math.Max(piece.rect.Right, q.X), Math.Max(piece.rect.Bottom, q.Y));
+                pieces.Add(piece);
+            }
+            run.Clear();
+        }
+
+        // 消しゴム(H29): ペン以外の部品に, 点pから届く広さradiusで触れたか. 触れたら丸ごと消す.
+        internal bool TouchedByEraser(PointF p, float radius)
+        {
+            if (Kind == EditPartKind.Pen) return false;
+            if (Kind == EditPartKind.Text) return RectangleF.Inflate(Bounds, radius, radius).Contains(p);
+            return HitTest(p, radius);
+        }
+
         public static EditPart CreateText(PointF position, string text, EditDefaults defaults)
         {
             EditPart part = new EditPart(EditPartKind.Text, defaults.Color, 0);

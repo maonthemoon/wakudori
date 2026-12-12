@@ -197,6 +197,48 @@ internal static class Program
         Check(!doc.Redo() && doc.Parts[0].Color == Color.Blue, "a new edit discards redo");
     }
 
+    // 消しゴム(H29): ペンは触れた所だけ, ほかは丸ごと. 1回のドラッグは元に戻す1回
+    private static void Eraser()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        EditPart pen = EditPart.CreatePen(new PointF(10, 50), doc.Defaults);
+        pen.AddPoint(new PointF(190, 50)); // 2点だけの長い線. 間を細かく分けて切れるか
+        doc.Add(pen);
+        doc.BeginChange();
+        Check(doc.EraseAt(new PointF(100, 50), 8), "erasing the middle of a pen line changes the document");
+        doc.EndChange();
+        Check(doc.Parts.Count == 2 && doc.Parts.All(x => x.Kind == EditPartKind.Pen && x.Color == pen.Color && x.StrokeWidth == pen.StrokeWidth),
+            "a pen line is split into two lines with the same style");
+        RectangleF left = doc.Parts[0].Bounds, right = doc.Parts[1].Bounds;
+        Check(Near(left.Left, 10) && left.Right < 90 && left.Right > 80 && right.Left > 110 && right.Left < 120 && Near(right.Right, 190),
+            "the gap is the eraser radius plus half the stroke width on each side");
+        Check(doc.Undo() && doc.Parts.Count == 1 && doc.Parts[0].Points.Count == 2, "undo brings back the whole line");
+
+        doc.BeginChange();
+        Check(!doc.EraseAt(new PointF(100, 70), 8), "missing the line changes nothing");
+        foreach (float x in new[] { 60f, 64f, 68f }) doc.EraseAt(new PointF(x, 52), 8);
+        doc.EndChange();
+        Check(doc.Parts.Count == 2 && doc.Undo() && doc.Parts.Count == 1 && doc.Parts[0].Points.Count == 2 &&
+            doc.Undo() && doc.Parts.Count == 0, "several erase points in one drag are undone at once (the next undo removes the line)");
+
+        EditDoc shapes = new EditDoc(new Size(200, 100));
+        EditPart rect = EditPart.FromDrag(EditPartKind.Rect, new PointF(20, 20), new PointF(80, 80), shapes.Defaults, false);
+        EditPart arrow = EditPart.FromDrag(EditPartKind.Arrow, new PointF(100, 10), new PointF(180, 10), shapes.Defaults, false);
+        EditPart text = EditPart.CreateText(new PointF(100, 40), "ab", shapes.Defaults);
+        EditPart hidden = EditPart.FromDrag(EditPartKind.Rect, new PointF(120, 70), new PointF(160, 90), shapes.Defaults, true, true);
+        shapes.Add(rect); shapes.Add(arrow); shapes.Add(text); shapes.Add(hidden);
+        shapes.Select(rect);
+        shapes.BeginChange();
+        Check(!shapes.EraseAt(new PointF(50, 50), 8) && shapes.Parts.Count == 4, "the inside of an unfilled rectangle is not touched");
+        Check(shapes.EraseAt(new PointF(50, 26), 8) && !shapes.Parts.Contains(rect) && shapes.Selected == null,
+            "touching the edge removes the whole rectangle and clears the selection");
+        Check(shapes.EraseAt(new PointF(140, 13), 8) && !shapes.Parts.Contains(arrow), "an arrow is removed whole");
+        Check(shapes.EraseAt(new PointF(98, 45), 8) && !shapes.Parts.Contains(text), "text is touched within the radius of its box");
+        Check(shapes.EraseAt(new PointF(140, 80), 8) && shapes.Parts.Count == 0, "the Shift black rectangle is removed by its inside");
+        shapes.EndChange();
+        Check(shapes.Dirty && shapes.Undo() && shapes.Parts.Count == 4, "one undo restores everything erased in the drag");
+    }
+
     // 塗りは次の1つだけ. 2つ目からの図形はいつも塗りなし
     private static void FillDoesNotStick()
     {
@@ -383,6 +425,7 @@ internal static class Program
         History();
         StylesAndText();
         FillDoesNotStick();
+        Eraser();
         ViewAndWindow();
         ClickDoesNotChangeHistory();
         PenClickAndOutsidePoints();

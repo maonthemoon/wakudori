@@ -23,7 +23,7 @@ namespace Wakudori
         private const int MinStageHeight96 = 160;
         private const int HandleSize96 = 12; // つまみをつかめる広さ(描く丸は直径10〜12. H24)
 
-        private enum DragKind { None, Pan, Move, Resize, Pen, Shape, Hide }
+        private enum DragKind { None, Pan, Move, Resize, Pen, Shape, Hide, Erase }
 
         private readonly Bitmap original;
         private readonly EditDoc doc;
@@ -37,7 +37,9 @@ namespace Wakudori
         private readonly string regionName;
         private readonly string saveDir;
 
-        private EditPartKind? tool; // nullは選択の道具
+        private EditPartKind? tool; // nullは選択の道具(消しゴムのときもnull)
+        private bool eraser; // 消しゴムの道具(H29). 選ぶとtoolはnull
+        private const float EraserRadius96 = 8; // 消しゴムが届く広さ(画面のピクセル. 拡大率100%での半径)
         private DragKind drag;
         private MouseButtons dragButton;
         private Point dragScreenStart;
@@ -191,7 +193,16 @@ namespace Wakudori
         private void SelectTool(EditPartKind? kind)
         {
             tool = kind;
+            eraser = false;
             if (kind.HasValue) doc.Select(null);
+            Redraw();
+        }
+
+        private void SelectEraser()
+        {
+            tool = null;
+            eraser = true;
+            doc.Select(null);
             Redraw();
         }
 
@@ -214,7 +225,7 @@ namespace Wakudori
             }
             else if (e.Button == MouseButtons.Left)
             {
-                if (!tool.HasValue && e.Clicks == 2 && !ShiftDown)
+                if (!tool.HasValue && !eraser && e.Clicks == 2 && !ShiftDown)
                 {
                     EditPart part = PartAt(p);
                     if (part != null && part.Kind == EditPartKind.Text)
@@ -224,7 +235,7 @@ namespace Wakudori
                     }
                 }
 
-                dragHandle = tool.HasValue ? EditHandle.None : HandleAt(p);
+                dragHandle = tool.HasValue || eraser ? EditHandle.None : HandleAt(p);
                 if (dragHandle != EditHandle.None)
                 {
                     foreach (EditHandlePoint handle in doc.HandlesOf())
@@ -234,6 +245,10 @@ namespace Wakudori
                 else if (ShiftDown)
                 {
                     drag = DragKind.Hide;
+                }
+                else if (eraser)
+                {
+                    drag = DragKind.Erase;
                 }
                 else if (!tool.HasValue)
                 {
@@ -261,6 +276,11 @@ namespace Wakudori
             {
                 dragOriginal = doc.Selected.Clone();
                 doc.BeginChange();
+            }
+            if (drag == DragKind.Erase)
+            {
+                doc.BeginChange(); // 1回のドラッグで消したものを, 元に戻す1回で戻す
+                if (doc.EraseAt(p, EraserRadius())) Redraw(); // クリックだけでも消す
             }
             dragButton = e.Button;
             dragScreenStart = dragScreenLast = e.Location;
@@ -326,9 +346,28 @@ namespace Wakudori
                     preview = EditPart.FromDrag(EditPartKind.Rect, ClampToImage(dragImageStart),
                         ClampToImage(p), doc.Defaults, true, true);
                     break;
+                case DragKind.Erase:
+                    EraseAlong(view.ToImage(dragScreenLast), p);
+                    break;
             }
             dragScreenLast = location;
             Invalidate(stage);
+        }
+
+        // 前の位置から今の位置までを, 届く広さの半分ずつの点でこする(速く動かしても間を飛ばさないため).
+        private void EraseAlong(PointF from, PointF to)
+        {
+            float radius = EraserRadius();
+            double length = Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
+            int n = Math.Max(1, (int)Math.Ceiling(length / Math.Max(0.5, radius / 2)));
+            for (int i = 1; i <= n; i++)
+                doc.EraseAt(new PointF(from.X + (to.X - from.X) * i / n, from.Y + (to.Y - from.Y) * i / n), radius);
+        }
+
+        // 画面で同じ広さになるよう, 画像のピクセルに直す.
+        private float EraserRadius()
+        {
+            return EraserRadius96 * UiScale / view.Scale;
         }
 
         private void EndDrag()
@@ -382,15 +421,18 @@ namespace Wakudori
                 cursor = ResizeCursor(dragHandle);
             else if (drag == DragKind.Pen)
                 cursor = PenCursor();
+            else if (drag == DragKind.Erase)
+                cursor = EraserCursor();
             else if (drag != DragKind.None)
                 cursor = Cursors.Cross;
             else if (stage.Contains(location))
             {
                 PointF p = view.ToImage(location);
-                EditHandle handle = tool.HasValue ? EditHandle.None : HandleAt(p);
+                EditHandle handle = tool.HasValue || eraser ? EditHandle.None : HandleAt(p);
                 if (SpaceDown) cursor = Cursors.SizeAll;
                 else if (handle != EditHandle.None) cursor = ResizeCursor(handle);
                 else if (tool == EditPartKind.Pen && !ShiftDown) cursor = PenCursor();
+                else if (eraser && !ShiftDown) cursor = EraserCursor();
                 else if (tool.HasValue || ShiftDown) cursor = Cursors.Cross;
                 else if (PartAt(p) != null) cursor = Cursors.SizeAll;
             }
@@ -511,6 +553,7 @@ namespace Wakudori
             {
                 RemoveTextEditor();
                 DisposePenCursor();
+                DisposeEraserCursor();
                 if (optionsPopup != null) optionsPopup.Dispose();
                 outputFlash.Dispose();
                 toolbarTips.Dispose();
