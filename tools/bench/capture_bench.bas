@@ -46,18 +46,37 @@ Private Function NewSlide() As Slide
     End With
 End Function
 
+' PrintScreenを送り, クリップボードが変わったらTrue. how: 1 拡張キーの印なし, 2 拡張キーの印とスキャンコード(0x37)付き.
+' 手で押せば画面全体が入るのに1で変わらないPCがあったため(2026-12-12, 会社PC), 2も試す.
+Private Function SendPrintScreen(ByVal how As Long) As Boolean
+    Dim seq As Long
+    seq = GetClipboardSequenceNumber()
+    If how = 1 Then
+        keybd_event &H2C, 0, 0, 0
+        Sleep 30
+        keybd_event &H2C, 0, 2, 0
+    Else
+        keybd_event &H2C, &H37, 1, 0
+        Sleep 30
+        keybd_event &H2C, &H37, 3, 0
+    End If
+    SendPrintScreen = WaitClipboard(seq)
+End Function
+
 Private Function BenchPrintScreen() As String
-    Dim i As Long, t As Double, total As Double, seq As Long
+    Dim i As Long, t As Double, total As Double, how As Long
+    ' 先に送り方を決める(この1回は測らない)
+    For how = 1 To 2
+        If SendPrintScreen(how) Then Exit For
+    Next
+    If how > 2 Then BenchPrintScreen = "B: PrintScreenを送ってもクリップボードが変わりません(送り方1, 2とも. 手で押して貼れるなら, マクロから送ったキーが効いていません)": Exit Function
     For i = 1 To N
         t = Now_()
-        seq = GetClipboardSequenceNumber()
-        keybd_event &H2C, 0, 0, 0
-        keybd_event &H2C, 0, 2, 0
-        If Not WaitClipboard(seq) Then BenchPrintScreen = "B: PrintScreenでクリップボードが変わりません(Snipping Toolが開く設定かもしれません)": Exit Function
+        If Not SendPrintScreen(how) Then BenchPrintScreen = "B: " & i & "枚目でクリップボードが変わりませんでした(送り方" & how & ")": Exit Function
         NewSlide.Shapes.Paste
         total = total + (Now_() - t)
     Next
-    BenchPrintScreen = "B 枠取りなし(PrintScreen→貼る): 1枚 " & Format(total / N * 1000, "0") & " ms, 合計 " & Format(total, "0.00") & " s"
+    BenchPrintScreen = "B 枠取りなし(PrintScreen→貼る. 送り方" & how & "): 1枚 " & Format(total / N * 1000, "0") & " ms, 合計 " & Format(total, "0.00") & " s"
 End Function
 
 Private Function BenchWakudoriOut() As String
