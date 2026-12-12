@@ -133,6 +133,8 @@ Wakudori.exe --capture 測定結果 --out C:\work\result01.png
 
 `--clipboard`でクリップボードにも入れられ, `--list`で範囲の名前と座標の一覧を出せます. 終了コードと例, 座標だけを受け取ってプログラムの中で撮る使い方は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli)にあります.
 
+PowerPointで, ボタン1つで撮って今のスライドの決まった場所に貼るマクロの見本を[`tools/powerpoint/wakudori_paste.bas`](tools/powerpoint/wakudori_paste.bas)に置いています(使い方は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli-powerpoint)).
+
 ### トレイのメニューと設定
 
 トレイアイコンを右クリックすると, 「撮影」「設定」「画像保存フォルダーを開く」「マニュアル」「終了」が並びます. 見張り中は先頭に「見張りをやめる」が出て, アイコンに赤い点が付きます.
