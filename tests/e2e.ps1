@@ -977,9 +977,10 @@ try {
             Check "6 頼んだ窓が範囲に重なっていれば, 隠して後ろを撮る($($r.Code), $($r.Color))" (
                 $r.Code -eq 0 -and $r.Color.R -ge 240 -and $r.Color.G -ge 240 -and $r.Color.B -ge 240)
             Check "6 撮った後, 頼んだ窓は見えている" ([E2E]::IsWindowVisible($cover.Handle))
-            # 頼んだ側は返事を待つ間は描き直さないので, 戻ったあとに描かせてから確かめる
+            # 頼んだ側は返事を待つ間は描き直さないので, 戻ったあとに描かせ, 画面に赤が出るのを待ってから確かめる
             $cover.Refresh()
             [System.Windows.Forms.Application]::DoEvents()
+            Wait-Until { Test-Red (Get-ScreenColor ($region.x + 50) ($region.y + 40)) } 3000 | Out-Null
             $r = Request-Center "again" ""
             Check "6 隠した窓は元に戻っていて, また写る($($r.Color))" ($r.Code -eq 0 -and (Test-Red $r.Color))
 
