@@ -789,6 +789,20 @@ try {
         Save-Screen "1h-undone"
         Check "1h もう一度元に戻すとペンの線がつながる" (Test-ClayNear $x $y)
 
+        # 選んでいる消しゴムをもう一度押すと大きさが出る(H31). 大(半径32)を選び, 線の別の所を縦にこする.
+        # 選択肢は消しゴムのボタンの左下から横に並ぶ: 余白6, 小, 中, 大(34ずつ).
+        [E2E]::Click($eraserX, $buttonY)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1h-sizes"
+        $eraserLeft = $barLeft + [int][Math]::Round((6 + 2 * 30) * $barScale)
+        $eraserBottom = $bounds.Top + 12 + 22 + [int][Math]::Round(14 * $barScale)
+        [E2E]::Click(($eraserLeft + 6 + 2 * 34 + 17), ($eraserBottom + 6 + 17))
+        [E2E]::Drag(($x + 40), ($y - 50), ($x + 40), ($y + 5), 0)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1h-large"
+        Check "1h 大の消しゴムは広く消す(中心から20px)" (-not (Test-ClayNear ($x + 60) $y) -and -not (Test-ClayNear ($x + 20) $y))
+        Check "1h 大の消しゴムでも届かない所は残る(中心から45px)" ((Test-ClayNear ($x + 85) $y) -and (Test-ClayNear ($x - 5) $y))
+
         $n = Get-Shots
         [E2E]::Press($VK.S, $VK.Ctrl)
         Check "1h Ctrl+Sで保存する" (Wait-Until { (Get-Shots) -eq $n + 1 }) -Required

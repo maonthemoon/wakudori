@@ -39,8 +39,25 @@ namespace Wakudori
             g.Restore(imageState);
 
             if (doc.Selected != null && doc.Selected != editingText) DrawSelection(g);
+            if (drag == DragKind.Erase) DrawEraserReach(g, dragScreenLast);
             DrawTextEntry(g);
             g.Restore(state);
+        }
+
+        // 消しゴムでこすっている間だけ, 届く広さの丸を出す(H31). 白い縁と濃い線で, 明るい所でも暗い所でも見える.
+        private void DrawEraserReach(Graphics g, Point center)
+        {
+            float r = EraserRadii96[eraserSize] * UiScale;
+            RectangleF circle = new RectangleF(center.X - r, center.Y - r, r * 2, r * 2);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush veil = new SolidBrush(Color.FromArgb(46, Color.White)))
+            using (Pen halo = new Pen(Color.White, 2.6f * UiScale))
+            using (Pen ink = new Pen(Theme.Text, 1.1f * UiScale))
+            {
+                g.FillEllipse(veil, circle);
+                g.DrawEllipse(halo, circle);
+                g.DrawEllipse(ink, circle);
+            }
         }
 
         private void DrawSelection(Graphics g)

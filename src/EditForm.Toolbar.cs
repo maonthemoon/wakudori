@@ -33,7 +33,8 @@ namespace Wakudori
             AddToolButton(ref x, BarIcon.Select, "選択", null);
             AddToolButton(ref x, BarIcon.Pen, "ペン", EditPartKind.Pen);
             // 消しゴム(H29)はペンの右. 部品の種類ではないので, 道具のボタンの一覧(toolButtons)には入れない.
-            eraserButton = AddBarButton(BarIcon.Eraser, "消しゴム", x, 28, 28, SelectEraser);
+            eraserButton = AddBarButton(BarIcon.Eraser, "消しゴム(選んでいるときにもう一度押すと大きさ)", x, 28, 28, SelectEraser);
+            eraserButton.ShowsMenuMark = true;
             x += 30;
             AddToolButton(ref x, BarIcon.Rect, "四角", EditPartKind.Rect);
             AddToolButton(ref x, BarIcon.Ellipse, "丸", EditPartKind.Ellipse);
@@ -187,6 +188,8 @@ namespace Wakudori
             private bool hot;
 
             public Color Swatch { get; set; }
+            // 選んでいる間, 右下に小さな三角を出す(もう一度押すと選択肢が出る印. 消しゴムの大きさ. H31)
+            public bool ShowsMenuMark { get; set; }
 
             public BarIcon Icon
             {
@@ -308,6 +311,13 @@ namespace Wakudori
                 g.ScaleTransform(scale, scale);
                 DrawIcon(g, icon, hot && close ? Color.White : Theme.Text);
                 g.Restore(state);
+
+                if (Active && ShowsMenuMark)
+                    using (SolidBrush mark = new SolidBrush(Theme.TextTertiary))
+                    {
+                        float r = Width - 2 * scale, b = Height - 4 * scale;
+                        g.FillPolygon(mark, new[] { new PointF(r - 6 * scale, b - 3 * scale), new PointF(r, b - 3 * scale), new PointF(r - 3 * scale, b) });
+                    }
             }
 
             private void DrawSize(Graphics g)

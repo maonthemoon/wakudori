@@ -136,22 +136,41 @@ namespace Wakudori
             {
                 g.ScaleTransform(1.25f, 1.25f);
                 g.TranslateTransform(-4.3f, -11.6f); // ボタンの絵の16×16の座標で, ゴムの端の真ん中
-                PointF[] body = { new PointF(6.2f, 13.5f), new PointF(2.4f, 9.7f), new PointF(8.9f, 3.2f), new PointF(12.7f, 7f) };
-                PointF[] rubber = { new PointF(6.2f, 13.5f), new PointF(2.4f, 9.7f), new PointF(5.3f, 6.8f), new PointF(9.1f, 10.6f) };
-                using (Pen halo = new Pen(Color.White, 3f) { LineJoin = LineJoin.Round })
-                using (Pen outline = new Pen(Theme.Text, 1.1f) { LineJoin = LineJoin.Round })
-                using (SolidBrush white = new SolidBrush(Color.White))
-                using (SolidBrush pink = new SolidBrush(Color.FromArgb(0xF4, 0xA3, 0xA0)))
-                {
-                    g.DrawPolygon(halo, body); // 暗い所でも形が見えるよう, 外側に白い縁を付ける
-                    g.FillPolygon(white, body);
-                    g.FillPolygon(pink, rubber);
-                    g.DrawPolygon(outline, rubber);
-                    g.DrawPolygon(outline, body);
-                }
+                DrawEraserShape(g, true);
             });
             if (eraserCursor == null) eraserCursorFailed = true;
             return eraserCursor ?? Cursors.Cross;
+        }
+
+        // 帯の消しゴムのボタンと同じ形(16×16の座標). 白地にピンクのゴム. haloなら外側に白い縁(暗い所でも見えるよう)
+        private static readonly PointF[] EraserBody = { new PointF(6.2f, 13.5f), new PointF(2.4f, 9.7f), new PointF(8.9f, 3.2f), new PointF(12.7f, 7f) };
+        private static readonly PointF[] EraserRubber = { new PointF(6.2f, 13.5f), new PointF(2.4f, 9.7f), new PointF(5.3f, 6.8f), new PointF(9.1f, 10.6f) };
+
+        private static void DrawEraserShape(Graphics g, bool halo, float line = 1.1f)
+        {
+            using (Pen white3 = new Pen(Color.White, 3f) { LineJoin = LineJoin.Round })
+            using (Pen outline = new Pen(Theme.Text, line) { LineJoin = LineJoin.Round })
+            using (SolidBrush white = new SolidBrush(Color.White))
+            using (SolidBrush pink = new SolidBrush(Color.FromArgb(0xF4, 0xA3, 0xA0)))
+            {
+                if (halo) g.DrawPolygon(white3, EraserBody);
+                g.FillPolygon(white, EraserBody);
+                g.FillPolygon(pink, EraserRubber);
+                g.DrawPolygon(outline, EraserRubber);
+                g.DrawPolygon(outline, EraserBody);
+            }
+        }
+
+        // 消しゴムの絵を, centerを中心にk倍で描く(大きさの選択肢. H31). 線の太さは倍率によらずlineにする
+        private static void DrawEraserGlyph(Graphics g, PointF center, float k, float line)
+        {
+            GraphicsState state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(center.X, center.Y);
+            g.ScaleTransform(k, k);
+            g.TranslateTransform(-7.55f, -8.35f); // 絵の真ん中
+            DrawEraserShape(g, false, line / k);
+            g.Restore(state);
         }
 
         private void DisposeEraserCursor()

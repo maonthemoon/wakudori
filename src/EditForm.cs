@@ -39,7 +39,9 @@ namespace Wakudori
 
         private EditPartKind? tool; // nullは選択の道具(消しゴムのときもnull)
         private bool eraser; // 消しゴムの道具(H29). 選ぶとtoolはnull
-        private const float EraserRadius96 = 8; // 消しゴムが届く広さ(画面のピクセル. 拡大率100%での半径)
+        // 消しゴムが届く広さ(画面のピクセル. 拡大率100%での半径). 小, 中, 大(H31). 開いたときは小
+        private static readonly float[] EraserRadii96 = { 8, 16, 32 };
+        private int eraserSize;
         private DragKind drag;
         private MouseButtons dragButton;
         private Point dragScreenStart;
@@ -200,6 +202,11 @@ namespace Wakudori
 
         private void SelectEraser()
         {
+            if (eraser)
+            {
+                ShowEraserSizes(); // 選んでいる消しゴムをもう一度押すと, 大きさを選ぶ(H31)
+                return;
+            }
             tool = null;
             eraser = true;
             doc.Select(null);
@@ -280,7 +287,8 @@ namespace Wakudori
             if (drag == DragKind.Erase)
             {
                 doc.BeginChange(); // 1回のドラッグで消したものを, 元に戻す1回で戻す
-                if (doc.EraseAt(p, EraserRadius())) Redraw(); // クリックだけでも消す
+                doc.EraseAt(p, EraserRadius()); // クリックだけでも消す
+                Redraw(); // 押している間は届く広さの丸を出す
             }
             dragButton = e.Button;
             dragScreenStart = dragScreenLast = e.Location;
@@ -367,7 +375,7 @@ namespace Wakudori
         // 画面で同じ広さになるよう, 画像のピクセルに直す.
         private float EraserRadius()
         {
-            return EraserRadius96 * UiScale / view.Scale;
+            return EraserRadii96[eraserSize] * UiScale / view.Scale;
         }
 
         private void EndDrag()

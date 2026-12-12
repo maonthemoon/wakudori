@@ -27,6 +27,27 @@ namespace Wakudori
             ShowOptions(widthButton, choices, false);
         }
 
+        // 消しゴムの大きさ(H31). 選択肢は消しゴムの絵で見せる
+        private void ShowEraserSizes()
+        {
+            string[] names = { "小", "中", "大" };
+            List<OptionButton> choices = new List<OptionButton>();
+            for (int i = 0; i < EraserRadii96.Length; i++)
+            {
+                int index = i;
+                choices.Add(new OptionButton(new Size(S(34), S(34)), "消しゴム " + names[i], i == eraserSize,
+                    delegate(Graphics g, Rectangle r) { DrawEraserChoice(g, r, index); },
+                    delegate { eraserSize = index; Redraw(); }));
+            }
+            ShowOptions(eraserButton, choices, false);
+        }
+
+        private void DrawEraserChoice(Graphics g, Rectangle r, int index)
+        {
+            float k = new[] { 0.75f, 1.15f, 1.7f }[index] * UiScale;
+            DrawEraserGlyph(g, new PointF(r.Width / 2f, r.Height / 2f), k, 1.2f * UiScale);
+        }
+
         private void ShowFillOptions()
         {
             Color current = doc.Selected == null ? doc.Defaults.FillColor : doc.Selected.FillColor;
