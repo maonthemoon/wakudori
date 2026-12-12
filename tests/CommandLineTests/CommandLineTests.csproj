@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/CommandLineArgs.cs" />
+    <Compile Include="../../src/CaptureRequest.cs" />
   </ItemGroup>
 </Project>

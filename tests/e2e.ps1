@@ -38,8 +38,29 @@ public static class E2E
         int width, int height, IntPtr source, int sourceX, int sourceY, uint operation);
     delegate bool EnumProc(IntPtr h, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendCopyData(IntPtr h, uint msg, IntPtr wParam,
+        ref COPYDATASTRUCT data, uint flags, uint timeout, out IntPtr result);
 
     const uint KEYUP = 2;
+
+    // 常駐しているWakudoriに撮影を頼む(H30). 戻り値はWakudoriの終了コード. 窓が見つからなければ-1, 返事がなければ-2
+    public static int RequestCapture(string text)
+    {
+        IntPtr window = FindWindowEx(new IntPtr(-3), IntPtr.Zero, null, "Wakudori Request");
+        if (window == IntPtr.Zero) return -1;
+        IntPtr buffer = Marshal.StringToHGlobalUni(text);
+        try
+        {
+            COPYDATASTRUCT data = new COPYDATASTRUCT { dwData = new IntPtr(1), cbData = text.Length * 2, lpData = buffer };
+            IntPtr result;
+            const uint WM_COPYDATA = 0x004A, SMTO_ABORTIFHUNG = 0x2;
+            if (SendCopyData(window, WM_COPYDATA, IntPtr.Zero, ref data, SMTO_ABORTIFHUNG, 10000, out result) == IntPtr.Zero) return -2;
+            return result.ToInt32();
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
 
     // 透過ウィンドウの枠と札も含めて撮る.
     public static void CopyDesktop(IntPtr dest, int x, int y, int width, int height)
@@ -421,6 +442,24 @@ function Test-ClayNear([int]$x, [int]$y) {
 
 # 編集の窓の赤(D62F2F)に近いか
 function Test-Red($c) { $c.R -ge 180 -and $c.G -le 90 -and $c.B -le 90 }
+
+# 前のケースの撮影でアプリがregions.jsonを書き終えるのを待ち, そのパスを返す.
+# 撮影はPNGの保存のあとでregions.json(前回の範囲)を書き, それから選択画面を閉じる.
+# 閉じるのを待たずに書き換えると, アプリが古い内容で上書きすることがある.
+function Wait-RegionsWritten {
+    if (-not (Wait-Until { -not (Test-Overlay) })) { throw "前のケースの選択画面が閉じません" }
+    # 選択画面は撮る前に隠れるので, 見えなくなっただけではregions.jsonを書き終えていない.
+    # 最後に撮ったPNGより後にregions.jsonが書かれ, ほかから開かれていないのを待つ.
+    $regionsPath = Join-Path $cfgDir "regions.json"
+    $newestShot = Get-ChildItem $shots -Filter *.png -Recurse | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    $written = Wait-Until {
+        if (-not (Test-Path -LiteralPath $regionsPath)) { return $false }
+        if ($newestShot -and (Get-Item -LiteralPath $regionsPath).LastWriteTimeUtc -lt $newestShot.LastWriteTimeUtc) { return $false }
+        try { [IO.File]::Open($regionsPath, 'Open', 'ReadWrite', 'None').Dispose(); return $true } catch { return $false }
+    }
+    if (-not $written) { throw "前のケースのregions.jsonの書き込みが終わりません" }
+    return $regionsPath
+}
 
 function Show-TestBackground($form) {
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -897,6 +936,52 @@ try {
     # 5. Wは見張りのキーなので, 撮影キーに設定するとお知らせが出る.
     Write-Settings "w"
     Check-InvalidCaptureKey "5"
+    # 6. 常駐しているWakudoriに頼んで撮る(H30): 頼んだ窓が範囲に重なっていれば, 撮る間だけ隠す.
+    Invoke-Case "6" {
+        $background = New-Object System.Windows.Forms.Form
+        $cover = New-Object System.Windows.Forms.Form
+        try {
+            Show-TestBackground $background
+            $b = $background.Bounds
+            # 頼む側のアプリの窓の代わり. 赤い窓を範囲に重ねる
+            $cover.FormBorderStyle = 'None'
+            $cover.StartPosition = 'Manual'
+            $cover.Bounds = [System.Drawing.Rectangle]::new(($b.X + 100), ($b.Y + 100), 400, 300)
+            $cover.BackColor = [System.Drawing.Color]::Red
+            $cover.TopMost = $true
+            $cover.Show()
+            $cover.Refresh()
+            [System.Windows.Forms.Application]::DoEvents()
+
+            $regionsPath = Wait-RegionsWritten
+            $region = @{ name = "request-test"; x = ($b.X + 200); y = ($b.Y + 200); width = 100; height = 80 }
+            @{ regions = @($region) } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $regionsPath
+
+            $hiddenPng = Join-Path $shots "request-hidden.png"
+            $code = [E2E]::RequestCapture("capture=request-test`nout=$hiddenPng`nhide=$($cover.Handle.ToInt64())")
+            Check "6 常駐に頼むと成功(0)が返る($code)" ($code -eq 0) -Required
+            $png = [System.Drawing.Bitmap]::new($hiddenPng)
+            try { $c = $png.GetPixel(50, 40); $size = $png.Size } finally { $png.Dispose() }
+            Check "6 撮った画像は範囲の大きさ($size)" ($size.Width -eq 100 -and $size.Height -eq 80)
+            Check "6 頼んだ窓が範囲に重なっていれば, 隠して後ろを撮る($c)" ($c.R -ge 240 -and $c.G -ge 240 -and $c.B -ge 240)
+            Check "6 撮った後, 頼んだ窓は見えている" ([E2E]::IsWindowVisible($cover.Handle))
+
+            $coveredPng = Join-Path $shots "request-covered.png"
+            $code = [E2E]::RequestCapture("capture=request-test`nout=$coveredPng")
+            $png = [System.Drawing.Bitmap]::new($coveredPng)
+            try { $c = $png.GetPixel(50, 40) } finally { $png.Dispose() }
+            Check "6 隠す窓を渡さなければ, 重なった窓ごと撮る($code, $c)" ($code -eq 0 -and (Test-Red $c))
+
+            Check "6 ない範囲の名前には2が返る" ([E2E]::RequestCapture("capture=no-such-region") -eq 2)
+            Check "6 読めない頼みには1が返る" ([E2E]::RequestCapture("capture=request-test`nfoo=1") -eq 1)
+            Save-Screen "6-request"
+        }
+        finally {
+            $cover.Dispose()
+            $background.Dispose()
+        }
+    } ([ref]$false)
+
     Reset-Screens "5"
 
     # T5の回帰確認. 見張りが安定して撮れるよう, 主モニターに白い窓を出す.
@@ -906,19 +991,7 @@ try {
         $bounds = $background.Bounds
         [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(($bounds.X + 200), ($bounds.Y + 200))
 
-        # 撮影はPNGの保存のあとでregions.json(前回の範囲)を書き, それから選択画面を閉じる.
-        # 閉じるのを待たずに書き換えると, アプリが古い内容で上書きすることがある.
-        if (-not (Wait-Until { -not (Test-Overlay) })) { throw "前のケースの選択画面が閉じません" }
-        # 選択画面は撮る前に隠れるので, 見えなくなっただけではregions.jsonを書き終えていない.
-        # 最後に撮ったPNGより後にregions.jsonが書かれ, ほかから開かれていないのを待つ.
-        $regionsPath = Join-Path $cfgDir "regions.json"
-        $newestShot = Get-ChildItem $shots -Filter *.png -Recurse | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        $written = Wait-Until {
-            if (-not (Test-Path -LiteralPath $regionsPath)) { return $false }
-            if ($newestShot -and (Get-Item -LiteralPath $regionsPath).LastWriteTimeUtc -lt $newestShot.LastWriteTimeUtc) { return $false }
-            try { [IO.File]::Open($regionsPath, 'Open', 'ReadWrite', 'None').Dispose(); return $true } catch { return $false }
-        }
-        if (-not $written) { throw "前のケースのregions.jsonの書き込みが終わりません" }
+        $regionsPath = Wait-RegionsWritten
         Write-Settings $null
         $region = @{ name = "watch-regression"; x = ($bounds.X + 200); y = ($bounds.Y + 200); width = 320; height = 240 }
         @{ regions = @($region) } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $regionsPath

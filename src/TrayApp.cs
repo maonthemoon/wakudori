@@ -17,6 +17,7 @@ namespace Wakudori
 
         private readonly AppSettings settings;
         private readonly HotkeyWindow hotkeyWindow;
+        private readonly RequestWindow requestWindow; // ほかのアプリからの撮影の頼み(H30)
         private readonly NotifyIcon tray;
         private readonly IntPtr iconHandle;
         private readonly IntPtr watchIconHandle;
@@ -40,6 +41,7 @@ namespace Wakudori
             hotkeyWindow = new HotkeyWindow();
             hotkeyWindow.Pressed += OnHotkeyPressed;
             hotkeyWindow.SessionEnded += OnSessionEnded;
+            requestWindow = new RequestWindow();
             AppCommands.OpenSettings = OpenSettings;
             AppCommands.OpenManual = OpenManual;
 
@@ -612,6 +614,7 @@ namespace Wakudori
             tray.Visible = false;
             tray.Dispose();
             hotkeyWindow.Dispose();
+            requestWindow.Dispose();
             NativeMethods.DestroyIcon(iconHandle);
             NativeMethods.DestroyIcon(watchIconHandle);
             ExitThread();

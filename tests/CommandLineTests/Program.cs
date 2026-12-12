@@ -47,6 +47,20 @@ internal static class CommandLineTests
         Check("onscreen: left of all", !CommandLineArgs.IsOnScreen(new Rectangle(-10, 0, 100, 100), two));
         Check("onscreen: empty", !CommandLineArgs.IsOnScreen(new Rectangle(10, 10, 0, 10), two));
 
+        // 常駐への頼み(H30)
+        CaptureRequest q = CaptureRequest.Parse("capture=画面A\nout=C:\\work\\a.png\nhide=132456", out e);
+        Check("request: all", q != null && q.Region == "画面A" && q.Out == "C:\\work\\a.png" && !q.Clipboard && q.HideWindow == 132456 && e == null);
+        q = CaptureRequest.Parse("capture=A=B\r\nclipboard=1\r\n", out e);
+        Check("request: CRLF, = in value, trailing newline", q != null && q.Region == "A=B" && q.Clipboard && q.Out == null && q.HideWindow == 0);
+        Check("request: no capture", CaptureRequest.Parse("out=a.png", out e) == null && e != null);
+        Check("request: empty capture", CaptureRequest.Parse("capture=", out e) == null && e != null);
+        Check("request: empty text", CaptureRequest.Parse("", out e) == null && CaptureRequest.Parse(null, out e) == null);
+        Check("request: unknown key", CaptureRequest.Parse("capture=A\nfoo=1", out e) == null && e == "知らない名前です: foo");
+        Check("request: bad clipboard", CaptureRequest.Parse("capture=A\nclipboard=yes", out e) == null && e != null);
+        Check("request: bad hide", CaptureRequest.Parse("capture=A\nhide=0x10", out e) == null && e != null);
+        Check("request: no equals", CaptureRequest.Parse("capture=A\nhide", out e) == null && e != null);
+        Check("request: empty out is none", CaptureRequest.Parse("capture=A\nout=", out e).Out == null);
+
         Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
         return failed == 0 ? 0 : 1;
     }

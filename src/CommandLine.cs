@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
@@ -41,50 +40,26 @@ namespace Wakudori
                     return BadArguments;
                 }
 
-                RegionStore store = RegionStore.Load(RegionStore.DefaultPath, out error);
-                if (error != null)
-                {
-                    stderr.WriteLine("範囲のファイルを読めません: " + error);
-                    return RegionNotFound;
-                }
                 if (o.List)
                 {
+                    RegionStore store = RegionStore.Load(RegionStore.DefaultPath, out error);
+                    if (error != null)
+                    {
+                        stderr.WriteLine("範囲のファイルを読めません: " + error);
+                        return RegionNotFound;
+                    }
                     foreach (SavedRegion r in store.Regions) stdout.WriteLine(ListLine(r));
                     return Ok;
                 }
 
-                SavedRegion region = store.Regions.Find(r => string.Equals(r.Name, o.Capture, StringComparison.Ordinal));
-                if (region == null)
+                string path;
+                int code = CaptureService.Capture(o.Capture, o.Out, o.Clipboard, IntPtr.Zero, out path, out error);
+                if (code != Ok)
                 {
-                    stderr.WriteLine("「" + o.Capture + "」という名前の範囲はありません. --listで名前を確かめてください.");
-                    return RegionNotFound;
+                    stderr.WriteLine(error);
+                    return code;
                 }
-                Rectangle[] monitors = Array.ConvertAll(Screen.AllScreens, s => s.Bounds);
-                if (!CommandLineArgs.IsOnScreen(region.Bounds, monitors))
-                {
-                    stderr.WriteLine("範囲「" + o.Capture + "」は今の画面の外にあります. 選択画面で範囲を合わせ直してください.");
-                    return OffScreen;
-                }
-
-                using (Bitmap bmp = CaptureOutput.CaptureScreen(region.Bounds))
-                {
-                    if (o.Clipboard) CaptureOutput.CopyToClipboard(bmp);
-                    string path = null;
-                    if (o.Out != null)
-                    {
-                        path = Path.GetFullPath(o.Out);
-                        string dir = Path.GetDirectoryName(path);
-                        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                        bmp.Save(path, ImageFormat.Png);
-                    }
-                    else if (!o.Clipboard)
-                    {
-                        string settingsError;
-                        AppSettings settings = AppSettings.Load(out settingsError);
-                        path = CaptureOutput.SavePng(bmp, settings.SaveDir, region.Name, DateTime.Now);
-                    }
-                    if (path != null) stdout.WriteLine(path);
-                }
+                if (path != null) stdout.WriteLine(path);
                 return Ok;
             }
             catch (Exception ex)
