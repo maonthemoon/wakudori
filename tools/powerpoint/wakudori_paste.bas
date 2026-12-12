@@ -6,7 +6,7 @@ Attribute VB_Name = "WakudoriPaste"
 '   3. PowerPointの上部のボタン(クイックアクセスツールバー)にPasteCaptureを置く.
 ' 貼る場所の決め方(上から順に):
 '   - 図形を1つ選んでいれば, その図形の場所と大きさ. 選んだ図形は画像に置き換わる.
-'   - 今のスライドに「貼る場所」という名前の図形があれば, その場所と大きさ. その図形は画像に置き換わる.
+'   - 今のスライドに「貼る場所」という名前の図形か, 中に「貼る場所」と書いた図形があれば, その場所と大きさ. その図形は画像に置き換わる.
 '   - どちらもなければ, スライドの真ん中に, スライドの8割に収まる大きさで.
 ' 画像は縦横の比を保ったまま, 場所に収まる最大の大きさにし, 真ん中にそろえる.
 ' 貼った画像は元の場所と大きさを覚えていて, 名前も引き継ぐ. もう一度実行すると, 同じ場所で撮り直せる.
@@ -91,7 +91,7 @@ Private Sub PasteRegion(ByVal regionName As String)
     pic.Select
 End Sub
 
-' 選んでいる図形が1つならそれ, なければ「貼る場所」という名前の図形. どちらもなければNothing
+ 選んでいる図形が1つならそれ, なければ「貼る場所」という名前か文字の図形. どれもなければNothing
 Private Function PlaceShape(ByVal sld As Slide) As Shape
     On Error Resume Next
     If ActiveWindow.Selection.Type = ppSelectionShapes Then
@@ -101,6 +101,17 @@ Private Function PlaceShape(ByVal sld As Slide) As Shape
         End If
     End If
     Set PlaceShape = sld.Shapes(PLACE)
+    If Not PlaceShape Is Nothing Then Exit Function
+    ' 名前を付けなくても, 図形の中に「貼る場所」と書けば使えるようにする
+    Dim shp As Shape
+    For Each shp In sld.Shapes
+        If shp.HasTextFrame Then
+            If Trim$(shp.TextFrame.TextRange.Text) = PLACE Then
+                Set PlaceShape = shp
+                Exit Function
+            End If
+        End If
+    Next
 End Function
 
 ' 図形の場所と大きさ. 前に貼った画像なら, 覚えている元の場所と大きさ
