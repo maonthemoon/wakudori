@@ -11,14 +11,27 @@ Attribute VB_Name = "WakudoriPaste"
 ' 画像は縦横の比を保ったまま, 場所に収まる最大の大きさにし, 真ん中にそろえる.
 ' 貼った画像は元の場所と大きさを覚えていて, 名前も引き継ぐ. もう一度実行すると, 同じ場所で撮り直せる.
 ' 置き換えた図形はCtrl+Zで戻せる.
+' 撮るときは, トレイで動いているWakudoriに頼む(撮るたびに起動しないので速い). そのとき, このPowerPointの窓が
+' 撮る範囲に重なっていれば, Wakudoriが撮る間だけ窓を隠す. Wakudoriが起動していなければ, Wakudori.exeを起動して撮る.
 Option Explicit
 
+Private Type COPYDATASTRUCT
+    dwData As LongPtr
+    cbData As Long
+    lpData As LongPtr
+End Type
+
 Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
+Private Declare PtrSafe Function FindWindowExW Lib "user32" (ByVal hWndParent As LongPtr, ByVal hWndChildAfter As LongPtr, _
+    ByVal lpszClass As LongPtr, ByVal lpszWindow As LongPtr) As LongPtr
+Private Declare PtrSafe Function SendMessageTimeoutW Lib "user32" (ByVal hWnd As LongPtr, ByVal msg As Long, ByVal wParam As LongPtr, _
+    ByRef lParam As COPYDATASTRUCT, ByVal flags As Long, ByVal timeout As Long, ByRef result As LongPtr) As LongPtr
+Private Declare PtrSafe Function GetForegroundWindow Lib "user32" () As LongPtr
 
 Private Const WAKUDORI As String = "C:\Tools\Wakudori\bin\Wakudori.exe"
 Private Const REGION As String = "画面A"            ' 撮る範囲の名前(Wakudoriで保存した名前)
 Private Const PLACE As String = "貼る場所"           ' 貼る場所にする図形の名前
-Private Const HIDE_POWERPOINT As Boolean = True     ' 撮る間PowerPointを最小化する. 撮る範囲が別のモニターにあるならFalseでよい
+Private Const HIDE_POWERPOINT As Boolean = True     ' Wakudoriが起動していないとき, 撮る間PowerPointを最小化する
 Private Const BOX_TAG As String = "WAKUDORI_BOX"   ' 貼った画像が覚えておく, 元の場所と大きさ
 Private Const TITLE As String = "Wakudoriで撮って貼る"
 
@@ -35,6 +48,8 @@ Public Sub PasteCaptureAsk()
 End Sub
 
 Private Sub PasteRegion(ByVal regionName As String)
+    Dim selfWindow As LongPtr
+    selfWindow = GetForegroundWindow() ' ボタンを押した直後なので, 貼り先のPowerPointの窓
     Dim sld As Slide
     On Error Resume Next
     Set sld = ActiveWindow.View.Slide
@@ -60,7 +75,7 @@ Private Sub PasteRegion(ByVal regionName As String)
 
     Dim path As String, code As Long
     path = Environ$("TEMP") & "\wakudori-paste.png"
-    code = Capture(regionName, path)
+    code = Capture(regionName, path, selfWindow)
     If code <> 0 Then
         MsgBox ErrorText(code, regionName), vbExclamation, TITLE
         Exit Sub
@@ -126,19 +141,43 @@ Private Sub BoxOf(ByVal shp As Shape, ByRef l As Single, ByRef t As Single, ByRe
 End Sub
 
 ' Wakudoriで撮ってpathに保存する. 終了コードを返す(Wakudori.exeを動かせなければ-1)
-Private Function Capture(ByVal regionName As String, ByVal path As String) As Long
+Private Function Capture(ByVal regionName As String, ByVal path As String, ByVal selfWindow As LongPtr) As Long
+    If Dir$(path) <> "" Then Kill path
+    Capture = Request(regionName, path, selfWindow)
+    If Capture >= 0 Then
+        On Error Resume Next
+        ActiveWindow.Activate ' Wakudoriが窓を隠して戻したあと, 前面に戻す
+        Exit Function
+    End If
+
+    ' Wakudoriが起動していない: Wakudori.exeを起動して撮る. 重なりは分からないので, 最小化して撮る
     Dim state As Long
     If HIDE_POWERPOINT Then
         state = Application.WindowState
         Application.WindowState = ppWindowMinimized
         Sleep 400 ' 最小化の動きが終わり, 下の画面が見えるまで待つ
     End If
-    If Dir$(path) <> "" Then Kill path
     On Error Resume Next
     Capture = CreateObject("WScript.Shell").Run("""" & WAKUDORI & """ --capture """ & regionName & """ --out """ & path & """", 0, True)
     If Err.Number <> 0 Then Capture = -1
     On Error GoTo 0
     If HIDE_POWERPOINT Then Application.WindowState = state
+End Function
+
+' トレイで動いているWakudoriに頼んで撮る(WM_COPYDATA). 終了コードを返す. Wakudoriが見つからないか返事がなければ-2
+Private Function Request(ByVal regionName As String, ByVal path As String, ByVal selfWindow As LongPtr) As Long
+    Dim target As LongPtr, requestTitle As String
+    requestTitle = "Wakudori Request"
+    target = FindWindowExW(-3, 0, 0, StrPtr(requestTitle)) ' -3: メッセージ専用の窓から探す
+    If target = 0 Then Request = -2: Exit Function
+
+    Dim text As String, data As COPYDATASTRUCT, result As LongPtr
+    text = "capture=" & regionName & vbLf & "out=" & path & vbLf & "hide=" & CStr(selfWindow)
+    data.dwData = 1
+    data.cbData = LenB(text)
+    data.lpData = StrPtr(text)
+    If SendMessageTimeoutW(target, &H4A, 0, data, 2, 10000, result) = 0 Then Request = -2: Exit Function
+    Request = CLng(result)
 End Function
 
 Private Function ErrorText(ByVal code As Long, ByVal regionName As String) As String
