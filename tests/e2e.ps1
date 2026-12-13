@@ -580,7 +580,9 @@ try {
 
         # 文字の道具を選び, 台の真ん中で打つ. 打っている間の画面を残し, Enterで確定しても窓は開いたままにする.
         # 帯の左端から, 縁12 + 帯の左の余白6 + 8つ分(28+2. 選択, ペン, 消しゴム, 四角, 丸, 三角, 線, 矢印) + ボタンの半分14の位置が文字のボタンの中心. 拡大率は100%として扱う.
-        $textButtonX = $bounds.Left + 12 + 6 + 8 * 30 + 14
+        # 窓が帯の基準の幅(650)より狭いと帯は縮むので, その分を掛ける(掛けないと帯の何もない所を押し, 2回で最大化してしまう).
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 650.0)
+        $textButtonX = $bounds.Left + 12 + [int][Math]::Round((6 + 8 * 30 + 14) * $barScale)
         $textButtonY = $bounds.Top + 12 + 22
         [E2E]::Click($textButtonX, $textButtonY)
         # 文字の道具をもう一度押すとサイズの入力欄が出る(H32). 60を打ってEnterで決める.
