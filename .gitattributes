@@ -7,3 +7,5 @@
 *.exe binary
 *.webp binary
 *.bas -text
+*.cls -text
+tools/powerpoint/*.txt -text
