@@ -42,6 +42,7 @@ namespace Wakudori
         // 消しゴムが届く広さ(画面のピクセル. 拡大率100%での半径). 小, 中, 大(H31). 開いたときは小
         private static readonly float[] EraserRadii96 = { 8, 16, 32 };
         private int eraserSize;
+        private Point? eraserRingAt; // 届く広さの輪を描く位置(画面). 消しゴムのカーソルを出している間だけ
         private DragKind drag;
         private MouseButtons dragButton;
         private Point dragScreenStart;
@@ -423,6 +424,7 @@ namespace Wakudori
         private void UpdateCursor(Point location)
         {
             Cursor cursor = Cursors.Default;
+            bool ring = false; // 消しゴムの届く広さの輪を出すか
             if (drag == DragKind.Pan || drag == DragKind.Move)
                 cursor = Cursors.SizeAll;
             else if (drag == DragKind.Resize)
@@ -430,7 +432,10 @@ namespace Wakudori
             else if (drag == DragKind.Pen)
                 cursor = PenCursor();
             else if (drag == DragKind.Erase)
+            {
                 cursor = EraserCursor();
+                ring = true;
+            }
             else if (drag != DragKind.None)
                 cursor = Cursors.Cross;
             else if (stage.Contains(location))
@@ -440,11 +445,29 @@ namespace Wakudori
                 if (SpaceDown) cursor = Cursors.SizeAll;
                 else if (handle != EditHandle.None) cursor = ResizeCursor(handle);
                 else if (tool == EditPartKind.Pen && !ShiftDown) cursor = PenCursor();
-                else if (eraser && !ShiftDown) cursor = EraserCursor();
+                else if (eraser && !ShiftDown)
+                {
+                    cursor = EraserCursor();
+                    ring = true;
+                }
                 else if (tool.HasValue || ShiftDown) cursor = Cursors.Cross;
                 else if (PartAt(p) != null) cursor = Cursors.SizeAll;
             }
             Cursor = cursor;
+            SetEraserRing(ring ? location : (Point?)null);
+        }
+
+        private void SetEraserRing(Point? at)
+        {
+            if (eraserRingAt == at) return;
+            eraserRingAt = at;
+            Invalidate(stage);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (drag == DragKind.None) SetEraserRing(null);
         }
 
         private Cursor ResizeCursor(EditHandle handle)

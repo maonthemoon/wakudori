@@ -27,7 +27,7 @@ namespace Wakudori
             ShowOptions(widthButton, choices, false);
         }
 
-        // 消しゴムの大きさ(H31). 選択肢は消しゴムの絵で見せる
+        // 消しゴムの大きさ(H31). 選択肢はカーソルと同じ輪で見せる(輪の大きさで違いが分かる)
         private void ShowEraserSizes()
         {
             string[] names = { "小", "中", "大" };
@@ -44,8 +44,15 @@ namespace Wakudori
 
         private void DrawEraserChoice(Graphics g, Rectangle r, int index)
         {
-            float k = new[] { 0.75f, 1.15f, 1.7f }[index] * UiScale;
-            DrawEraserGlyph(g, new PointF(r.Width / 2f, r.Height / 2f), k, 1.2f * UiScale);
+            float d = new[] { 8f, 16f, 28f }[index] * UiScale; // 大は選択肢の枠に収まるよう縮める
+            RectangleF circle = new RectangleF((r.Width - d) / 2f, (r.Height - d) / 2f, d, d);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush veil = new SolidBrush(Color.FromArgb(26, Theme.Text)))
+            using (Pen ink = new Pen(Theme.Text, 1.2f * UiScale))
+            {
+                g.FillEllipse(veil, circle);
+                g.DrawEllipse(ink, circle);
+            }
         }
 
         private void ShowFillOptions()

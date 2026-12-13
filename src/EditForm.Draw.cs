@@ -39,12 +39,12 @@ namespace Wakudori
             g.Restore(imageState);
 
             if (doc.Selected != null && doc.Selected != editingText) DrawSelection(g);
-            if (drag == DragKind.Erase) DrawEraserReach(g, dragScreenLast);
+            if (eraserRingAt.HasValue) DrawEraserReach(g, eraserRingAt.Value);
             DrawTextEntry(g);
             g.Restore(state);
         }
 
-        // 消しゴムでこすっている間だけ, 届く広さの丸を出す(H31). 白い縁と濃い線で, 明るい所でも暗い所でも見える.
+        // 消しゴムが届く広さの輪(H31). 乗せている間もこすっている間も同じ輪を出す. 白い縁と濃い線で, 明るい所でも暗い所でも見える.
         private void DrawEraserReach(Graphics g, Point center)
         {
             float r = EraserRadii96[eraserSize] * UiScale;
