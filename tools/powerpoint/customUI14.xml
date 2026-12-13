@@ -1,0 +1,14 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab idMso="TabHome">
+        <group id="WakudoriGroup" label="Wakudori">
+          <button id="WakudoriPanelButton" label="枠から貼る" size="large"
+                  imageMso="ScreenClipping" onAction="WakudoriRibbonOpen"
+                  screentip="枠から貼る"
+                  supertip="Wakudoriに保存した範囲を撮って, 選んだ図形の場所に貼るパネルを出す."/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

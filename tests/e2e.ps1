@@ -1062,6 +1062,30 @@ try {
             Check "6 --list --outで範囲の一覧をファイルに書く($($p.ExitCode))" (
                 $p.ExitCode -eq 0 -and $listText -eq "request-test`t$($region.x)`t$($region.y)`t100`t80`r`n")
 
+            # PowerPointのアドインにホームタブのボタンを入れるスクリプト(tools/powerpoint/add_ribbon.ps1).
+            # PowerPointはないので, ppamと同じ作りの最小のzipで, 2回入れても1つだけになることを見る
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $fake = Join-Path $requestDir "fake.ppam"
+            $fakeDir = Join-Path $requestDir "fake"
+            New-Item -ItemType Directory -Force -Path (Join-Path $fakeDir "_rels") | Out-Null
+            Set-Content -LiteralPath (Join-Path $fakeDir "[Content_Types].xml") -Encoding utf8NoBOM -Value '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>'
+            Set-Content -LiteralPath (Join-Path $fakeDir "_rels/.rels") -Encoding utf8NoBOM -Value '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+            [IO.Compression.ZipFile]::CreateFromDirectory($fakeDir, $fake)
+            $ribbon = Join-Path $root "tools\powerpoint\add_ribbon.ps1"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $ribbon $fake | Out-Null
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $ribbon $fake | Out-Null
+            $zip = [IO.Compression.ZipFile]::OpenRead($fake)
+            try {
+                $names = @($zip.Entries | ForEach-Object { $_.FullName })
+                $relsReader = New-Object IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq "_rels/.rels" }).Open())
+                $rels = $relsReader.ReadToEnd(); $relsReader.Dispose()
+                $typesReader = New-Object IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq "[Content_Types].xml" }).Open())
+                $types = $typesReader.ReadToEnd(); $typesReader.Dispose()
+            } finally { $zip.Dispose() }
+            Check "6 リボンのスクリプトでボタンの定義が1つだけ入る" (
+                @($names | Where-Object { $_ -eq "customUI/customUI14.xml" }).Count -eq 1 -and
+                ([regex]::Matches($rels, "rWakudoriUI")).Count -eq 1 -and $types -match 'Extension="xml"')
+
             Check "6 ない範囲の名前には2が返る" ([E2E]::RequestCapture("capture=no-such-region") -eq 2)
             Check "6 読めない頼みには1が返る" ([E2E]::RequestCapture("capture=request-test`nfoo=1") -eq 1)
             Save-Screen "6-request"

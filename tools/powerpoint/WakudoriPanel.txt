@@ -1,0 +1,238 @@
+' Wakudoriのアドインのパネル(見本). 挿入したユーザーフォームの名前をWakudoriPanelにし, このコードを全部貼る.
+' 部品はすべてコードで作るので, フォームには何も置かなくてよい. 大きさの単位はポイント.
+Option Explicit
+
+Private Const PAD As Single = 10         ' 外側の余白
+Private Const INNER As Single = 240      ' 中身の幅
+Private Const ROW_H As Single = 24       ' 貼るボタンの1行の高さ
+Private Const ICON_W As Single = 20      ' ▲, ▼, ×の幅
+
+Private buttons As Collection            ' WakudoriButton. 1行に4つ(範囲の名前, ▲, ▼, ×). 行は消さずに隠して使い回す
+Private names As Collection              ' 今並べている範囲の名前
+Private addBtn As WakudoriButton
+Private regionBox As MSForms.ComboBox
+Private listFrame As MSForms.Label
+Private emptyNote As MSForms.Label
+Private WithEvents autoShowBox As MSForms.CheckBox
+Private hovered As Object
+Private positioned As Boolean
+Private loading As Boolean
+Private listTop As Single
+
+Private Sub UserForm_Initialize()
+    Dim y As Single, frame As MSForms.Label
+    Me.Caption = PANEL_TITLE ' WakudoriMainはこの題で窓を探す
+    Me.BackColor = RGB(250, 249, 245)
+    Set buttons = New Collection
+
+    y = PAD
+    AddHeading "枠を追加", y
+    y = y + 18
+    Set frame = AddFrame(y, 34)
+    Set regionBox = Me.Controls.Add("Forms.ComboBox.1", "RegionBox")
+    regionBox.Style = fmStyleDropDownList
+    regionBox.Font.Name = "Yu Gothic UI"
+    regionBox.Font.Size = 10
+    regionBox.Move PAD + 6, y + 6, INNER - 12 - 56 - 6, 22
+    Set addBtn = New WakudoriButton
+    addBtn.Create Me, "add", 10, True, RGB(255, 255, 255), RGB(255, 255, 255), RGB(217, 119, 87), RGB(196, 98, 68), RGB(170, 82, 56), -1
+    addBtn.Caption = "追加"
+    addBtn.Tip = "選んだ範囲の貼るボタンを, 下に足す"
+    addBtn.Place PAD + INNER - 6 - 56, y + 6, 56, 22
+
+    y = y + 34 + 12
+    AddHeading "貼るボタン", y
+    listTop = y + 18
+    Set listFrame = AddFrame(listTop, ROW_H + 12)
+    Set emptyNote = Me.Controls.Add("Forms.Label.1", "EmptyNote")
+    emptyNote.BackStyle = fmBackStyleTransparent
+    emptyNote.Font.Name = "Yu Gothic UI"
+    emptyNote.Font.Size = 9
+    emptyNote.ForeColor = RGB(94, 93, 89)
+    emptyNote.WordWrap = True
+    emptyNote.Caption = "上で範囲を選んで「追加」を押すと, ここに貼るボタンが並びます. 押すと, 選んだ図形の場所に撮って貼ります."
+
+    Set autoShowBox = Me.Controls.Add("Forms.CheckBox.1", "AutoShowBox")
+    autoShowBox.BackStyle = fmBackStyleTransparent
+    autoShowBox.Font.Name = "Yu Gothic UI"
+    autoShowBox.Font.Size = 9
+    autoShowBox.ForeColor = RGB(61, 61, 58)
+    autoShowBox.Caption = "プレゼンテーションを開いたら, このパネルを出す"
+    loading = True
+    autoShowBox.Value = AutoShow()
+    loading = False
+
+    RebuildList
+End Sub
+
+Private Sub AddHeading(ByVal text As String, ByVal y As Single)
+    Dim h As MSForms.Label
+    Set h = Me.Controls.Add("Forms.Label.1")
+    h.BackStyle = fmBackStyleTransparent
+    h.Font.Name = "Yu Gothic UI"
+    h.Font.Size = 10
+    h.Font.Bold = True
+    h.ForeColor = RGB(20, 20, 19)
+    h.Caption = text
+    h.Move PAD, y, INNER, 16
+End Sub
+
+' 部品をまとめる, 白地に細い線の枠
+Private Function AddFrame(ByVal y As Single, ByVal h As Single) As MSForms.Label
+    Dim f As MSForms.Label
+    Set f = Me.Controls.Add("Forms.Label.1")
+    f.BackStyle = fmBackStyleOpaque
+    f.BackColor = RGB(255, 255, 255)
+    f.BorderStyle = fmBorderStyleSingle
+    f.BorderColor = RGB(209, 207, 197)
+    f.SpecialEffect = fmSpecialEffectFlat
+    f.Move PAD, y, INNER, h
+    Set AddFrame = f
+End Function
+
+' Wakudoriに保存した範囲を読み直す(パネルを出すたびにWakudoriMainが呼ぶ). ask: Wakudori.exeが見つからなければ選んでもらう
+Public Sub LoadRegions(ByVal ask As Boolean)
+    Dim n As Variant, keep As String
+    keep = regionBox.Text
+    regionBox.Clear
+    For Each n In RegionNames(ask)
+        regionBox.AddItem n
+        If n = keep Then regionBox.ListIndex = regionBox.ListCount - 1
+    Next
+    RebuildList
+End Sub
+
+' 貼るボタンを並べ直し, パネルの高さを合わせる
+Private Sub RebuildList()
+    Dim i As Long, y As Single, nameW As Single, x As Single, rowCount As Long
+    Set names = ButtonNames()
+    rowCount = names.Count
+    Do While buttons.Count < rowCount * 4
+        AddRow buttons.Count \ 4 + 1
+    Loop
+    nameW = INNER - 12 - ICON_W * 3 - 6
+    For i = 1 To buttons.Count \ 4
+        If i <= rowCount Then
+            y = listTop + 6 + (i - 1) * ROW_H
+            x = PAD + 6
+            buttons((i - 1) * 4 + 1).Caption = names(i)
+            buttons((i - 1) * 4 + 1).Tip = "「" & names(i) & "」を撮って, 選んだ図形の場所に貼る"
+            buttons((i - 1) * 4 + 1).Place x, y + 1, nameW, ROW_H - 4
+            buttons((i - 1) * 4 + 2).Enabled = i > 1
+            buttons((i - 1) * 4 + 2).Place x + nameW + 6, y + 1, ICON_W, ROW_H - 4
+            buttons((i - 1) * 4 + 3).Enabled = i < rowCount
+            buttons((i - 1) * 4 + 3).Place x + nameW + 6 + ICON_W, y + 1, ICON_W, ROW_H - 4
+            buttons((i - 1) * 4 + 4).Place x + nameW + 6 + ICON_W * 2, y + 1, ICON_W, ROW_H - 4
+        Else
+            buttons((i - 1) * 4 + 1).Hide
+            buttons((i - 1) * 4 + 2).Hide
+            buttons((i - 1) * 4 + 3).Hide
+            buttons((i - 1) * 4 + 4).Hide
+        End If
+    Next
+    If rowCount = 0 Then
+        listFrame.Height = 46
+        emptyNote.Move PAD + 8, listTop + 6, INNER - 16, 36
+        emptyNote.Visible = True
+    Else
+        listFrame.Height = rowCount * ROW_H + 12
+        emptyNote.Visible = False
+    End If
+    autoShowBox.Move PAD, listTop + listFrame.Height + 8, INNER, 18
+    Me.Width = INNER + PAD * 2 + (Me.Width - Me.InsideWidth)
+    Me.Height = autoShowBox.Top + autoShowBox.Height + PAD + (Me.Height - Me.InsideHeight)
+End Sub
+
+' 1行分(範囲の名前, ▲, ▼, ×)のボタンを作る
+Private Sub AddRow(ByVal i As Long)
+    Dim b As WakudoriButton
+    Set b = New WakudoriButton
+    b.Create Me, "p" & i, 10, False, RGB(20, 20, 19), RGB(20, 20, 19), RGB(240, 238, 230), RGB(232, 230, 220), RGB(209, 207, 197), -1
+    buttons.Add b
+    Set b = New WakudoriButton
+    b.Create Me, "u" & i, 9, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
+    b.Caption = "▲"
+    b.Tip = "上へ"
+    buttons.Add b
+    Set b = New WakudoriButton
+    b.Create Me, "d" & i, 9, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
+    b.Caption = "▼"
+    b.Tip = "下へ"
+    buttons.Add b
+    Set b = New WakudoriButton
+    b.Create Me, "x" & i, 10, False, RGB(94, 93, 89), RGB(196, 43, 28), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
+    b.Caption = "×"
+    b.Tip = "このボタンを外す"
+    buttons.Add b
+End Sub
+
+' WakudoriButtonが押されたときに呼ぶ
+Public Sub ButtonClicked(ByVal key As String)
+    Dim i As Long
+    If key = "add" Then
+        If regionBox.ListIndex < 0 Then
+            MsgBox "範囲を選んでから「追加」を押してください. 範囲は, Wakudoriの選択画面で名前を付けて保存(Ctrl+S)すると選べます.", vbInformation, PANEL_TITLE
+            Exit Sub
+        End If
+        AddButton regionBox.Text
+        RebuildList
+        Exit Sub
+    End If
+    i = Val(Mid$(key, 2))
+    If i < 1 Or i > names.Count Then Exit Sub
+    Select Case Left$(key, 1)
+        Case "p": PasteRegion names(i)
+        Case "u": MoveButton names(i), -1: RebuildList
+        Case "d": MoveButton names(i), 1: RebuildList
+        Case "x": RemoveButton names(i): RebuildList
+    End Select
+End Sub
+
+' カーソルが乗ったボタン(WakudoriButtonが呼ぶ). 前に乗っていたボタンを普段の色に戻す
+Public Sub HoverButton(ByVal b As Object)
+    If Not hovered Is Nothing Then
+        If Not hovered Is b Then hovered.Normal
+    End If
+    Set hovered = b
+End Sub
+
+Private Sub UserForm_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If hovered Is Nothing Then Exit Sub
+    hovered.Normal
+    Set hovered = Nothing
+End Sub
+
+Private Sub autoShowBox_Click()
+    If Not loading Then SetAutoShow autoShowBox.Value
+End Sub
+
+' ---- 位置を覚える ----
+
+Public Sub SavePosition()
+    SaveSetting APP_NAME, "Panel", "Left", CStr(Me.Left)
+    SaveSetting APP_NAME, "Panel", "Top", CStr(Me.Top)
+End Sub
+
+Public Sub RestorePosition()
+    Dim l As String, t As String
+    l = GetSetting(APP_NAME, "Panel", "Left", "")
+    t = GetSetting(APP_NAME, "Panel", "Top", "")
+    If l = "" Or t = "" Then Exit Sub ' 初めては, PowerPointの窓の真ん中(フォームの既定)
+    Me.Left = Val(l)
+    Me.Top = Val(t)
+End Sub
+
+Private Sub UserForm_Activate()
+    If positioned Then Exit Sub
+    positioned = True
+    RestorePosition
+End Sub
+
+' ×では消さずに隠す(並べたボタンと位置を保つ)
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    SavePosition
+    If CloseMode = vbFormControlMenu Then
+        Cancel = True
+        Me.Hide
+    End If
+End Sub

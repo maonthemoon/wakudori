@@ -134,7 +134,7 @@ Wakudori.exe --capture 測定結果 --out C:\work\result01.png
 
 `--clipboard`でクリップボードにも入れられ, `--list`で範囲の名前と座標の一覧を出せます. トレイで動いているWakudoriにWindowsのメッセージで頼むと, 撮るたびに起動せずに速く撮れます(PythonとC#の例は[`tools/request`](tools/request)). 終了コードと例, 常駐しているWakudoriへの頼み方, 座標だけを受け取ってプログラムの中で撮る使い方は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli)にあります.
 
-PowerPointで, ボタン1つで撮って今のスライドの決まった場所に貼るマクロの見本を[`tools/powerpoint/wakudori_paste.bas`](tools/powerpoint/wakudori_paste.bas)に置いています(使い方は[マニュアル](https://maonthemoon.github.io/wakudori/manual.html#cli-powerpoint)).
+PowerPointで, パネルのボタンを押すと撮って選んだ図形の場所に貼るアドインの見本を[`tools/powerpoint`](tools/powerpoint)に置いています(入れ方はそのフォルダーの`README.md`).
 
 ### トレイのメニューと設定
 
