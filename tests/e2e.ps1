@@ -1045,6 +1045,16 @@ try {
             $r = Request-Center "again" ""
             Check "6 隠した窓は元に戻っていて, また写る($($r.Color))" ($r.Code -eq 0 -and (Test-Red $r.Color))
 
+            # マニュアルに載せている例のファイル(tools/request/)を, そのまま使って頼む
+            Add-Type -Path (Join-Path $root "tools\request\WakudoriRequest.cs")
+            $csPng = Join-Path $requestDir "sample-cs.png"
+            $code = [WakudoriRequest]::Capture("request-test", $csPng, $false, [IntPtr]::Zero)
+            Check "6 C#の例で頼むと撮れる($code)" ($code -eq 0 -and (Test-Path -LiteralPath $csPng))
+            $pyPng = Join-Path $requestDir "sample-py.png"
+            & python (Join-Path $root "tools\request\wakudori_request.py") "request-test" $pyPng
+            $code = $LASTEXITCODE
+            Check "6 Pythonの例で頼むと撮れる($code)" ($code -eq 0 -and (Test-Path -LiteralPath $pyPng))
+
             Check "6 ない範囲の名前には2が返る" ([E2E]::RequestCapture("capture=no-such-region") -eq 2)
             Check "6 読めない頼みには1が返る" ([E2E]::RequestCapture("capture=request-test`nfoo=1") -eq 1)
             Save-Screen "6-request"

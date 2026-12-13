@@ -1464,6 +1464,21 @@ If code = 0 Then ActivePresentation.Slides(1).Shapes.AddPicture "C:\work\result0
           <li>Wakudoriは撮り終えてから返事をします. 戻り値は<code>--capture</code>の終了コードと同じです(0が成功).</li>
           <li><code>hide</code>に頼む側の窓を渡すと, その窓が撮る範囲に重なっているときだけ, 撮る間その窓を隠します. 撮った後は窓を見せますが, 前面には戻さないので, 頼む側で前面に戻してください.</li>
         </ul>
+        <p>PythonとC#の例を<a href="https://github.com/maonthemoon/wakudori/tree/main/tools/request"><code>tools/request</code></a>に置いています. どちらも, Wakudoriが起動していなければ<code>Wakudori.exe --capture</code>で撮ります(先頭の<code>Wakudori.exe</code>の場所を直してください). 頼む側とWakudoriは, 同じPCの同じ利用者のデスクトップで動いている必要があります. Wakudoriだけを管理者として起動していると, 普通に起動したプログラムからは届きません.</p>
+        <p>Python(<code>wakudori_request.py</code>を同じフォルダーに置く. 追加のパッケージは要らない):</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>from wakudori_request import capture
+code = capture("測定結果", out=r"C:\work\result01.png")
+if code != 0:
+    raise RuntimeError("撮れませんでした(終了コード %d)" % code)</code></pre>
+        </div>
+        <p>C#(<code>WakudoriRequest.cs</code>をプロジェクトに足す. .NET Frameworkでも.NET 8でも動く):</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>int code = WakudoriRequest.Capture("測定結果", @"C:\work\result01.png", false, IntPtr.Zero);
+if (code != 0) throw new Exception("撮れませんでした(終了コード " + code + ")");</code></pre>
+        </div>
 
         <h3 id="cli-list">座標だけを受け取って自分で撮る</h3>
         <p><code>--capture</code>は撮るたびにWakudoriを起動するため, 1枚に75msほどかかります(プログラムの中で直接撮ると30msほど). 起動にかかる時間はPCによって違い, 会社のPCでPowerPointのマクロから撮って貼ったときは1枚0.3〜0.5秒でした. 0.1秒ごとに撮り続けるなど, この差が効く使い方では, 最初に<code>--list</code>で範囲の座標を受け取り, あとはプログラムの中で撮ります. Pythonの例:</p>
