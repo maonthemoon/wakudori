@@ -703,43 +703,56 @@ try {
         Check "1f 保存の後のEscで確かめずに閉じる" (Wait-Until { -not (Test-Edit) -and -not (Test-Notice) }) -Required
     } ([ref]$false)
 
-    # 1g. 塗りは次の図形1つだけ: 何も選んでいないときに赤の塗りを選んで四角を置き, もう1つ四角を置くと, 2つ目は塗られない.
-    # 前は選んだ塗りが既定として残り, 2つ目からも塗られていた.
+    # 1g. 道具の設定(H32): 四角を選んでもう一度押すと太さと塗りが出る. 塗りは次の図形1つだけ.
+    # 赤の塗りを選んで四角を置き, もう1つ四角を置くと, 2つ目は塗られない. 置いた四角を選んで四角のボタンを押すと, その四角の塗りを変えられる.
     Invoke-Case "1g" {
         Check "1g 選択画面が開く" (Open-Selection) -Required
         [E2E]::Press($VK.E)
         Check "1g Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
         $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
-        # 帯の位置は拡大率100%として計算する. 窓が狭いと帯は縮む(EditForm.Toolbar.csのToolbarScale. 帯の幅の基準719).
-        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 719.0)
+        # 帯の位置は拡大率100%として計算する. 窓が狭いと帯は縮む(EditForm.Toolbar.csのToolbarScale. 帯の幅の基準650).
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 650.0)
         $barLeft = $bounds.Left + 12
         $barTop = $bounds.Top + 12
-        $rectButtonX = $barLeft + [int][Math]::Round((6 + 3 * 30 + 14) * $barScale)
+        $rectButtonLeft = $barLeft + [int][Math]::Round((6 + 3 * 30) * $barScale)
+        $rectButtonX = $rectButtonLeft + [int][Math]::Round(14 * $barScale)
         $buttonY = $barTop + 22
-        # 塗りのボタンは, 道具9つ(30ずつ), 区切り(11), 色7つ(28ずつ), 区切り(11), 太さ(30)の右.
-        $fillLeft = $barLeft + [int][Math]::Round(524 * $barScale)
-        $fillBottom = $barTop + 22 + [int][Math]::Round(14 * $barScale)
-        # 塗りの選択肢は塗りのボタンの左下から横に並ぶ: 余白6, 「なし」, クレイ, 赤(26ずつ).
-        $redX = $fillLeft + 6 + 2 * 26 + 13
-        $redY = $fillBottom + 6 + 13
+        $buttonHeight = [int][Math]::Round(28 * $barScale)
+        # 設定はボタンの左下から出る: 余白6, 見出し36, 1行目は太さ(高さ28), 2行目は塗り(なし, クレイ, 赤, ... 26ずつ).
+        $popTop = $barTop + [int][Math]::Floor((44 - $buttonHeight) / 2) + $buttonHeight
+        $redX = $rectButtonLeft + 6 + 36 + 2 * 26 + 13
+        $redY = $popTop + 6 + 28 + 14
         $x = [int](($bounds.Left + $bounds.Right) / 2)
         $y = [int](($bounds.Top + $bounds.Bottom) / 2) + 20
+        $empty = @(($x + 160), ($y + 60))
 
         [E2E]::Click($rectButtonX, $buttonY)
-        [E2E]::Click(($fillLeft + [int](14 * $barScale)), $buttonY)
+        [E2E]::Click($rectButtonX, $buttonY)
         Start-Sleep -Milliseconds 300
-        Save-Screen "1g-fill-options"
+        Save-Screen "1g-rect-options"
         [E2E]::Click($redX, $redY)
         [E2E]::Drag(($x - 130), ($y - 30), ($x - 40), ($y + 30), 0)
+        [E2E]::Click($empty[0], $empty[1]) # 選択を外す(選んだままだと, 四角のボタンはその四角の設定を出す)
         [E2E]::Click($rectButtonX, $buttonY)
         [E2E]::Drag(($x + 40), ($y - 30), ($x + 130), ($y + 30), 0)
-        [E2E]::Click(($x + 160), ($y + 60)) # 選択を外して, つまみと枠を消す
+        [E2E]::Click($empty[0], $empty[1])
         Start-Sleep -Milliseconds 300
         Save-Screen "1g-two-rects"
         $first = Get-ScreenColor ($x - 85) $y
         $second = Get-ScreenColor ($x + 85) $y
         Check "1g 塗りを選んで置いた四角は赤で塗られる($first)" (Test-Red $first)
         Check "1g 2つ目の四角は塗られない($second)" (-not (Test-Red $second))
+
+        # 2つ目の四角の左の辺をクリックして選び, 四角のボタンを押して赤の塗りを選ぶ.
+        [E2E]::Click(($x + 40), $y)
+        [E2E]::Click($rectButtonX, $buttonY)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1g-selected-options"
+        [E2E]::Click($redX, $redY)
+        [E2E]::Click($empty[0], $empty[1])
+        Start-Sleep -Milliseconds 300
+        $second = Get-ScreenColor ($x + 85) $y
+        Check "1g 選んだ四角は, 四角のボタンの設定で塗りが変わる($second)" (Test-Red $second)
 
         $n = Get-Shots
         [E2E]::Press($VK.S, $VK.Ctrl)
@@ -754,7 +767,7 @@ try {
         [E2E]::Press($VK.E)
         Check "1h Eで編集の窓が前面に開く" (Wait-Until { Test-Edit -Foreground }) -Required
         $bounds = [E2E]::WindowBounds([E2E]::ForegroundWindow($script:proc.Id))
-        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 719.0)
+        $barScale = [Math]::Min(1.0, ($bounds.Right - $bounds.Left - 24) / 650.0)
         $barLeft = $bounds.Left + 12
         $buttonY = $bounds.Top + 12 + 22
         $eraserX = $barLeft + [int][Math]::Round((6 + 2 * 30 + 14) * $barScale)

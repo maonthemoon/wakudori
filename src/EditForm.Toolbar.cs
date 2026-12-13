@@ -8,9 +8,9 @@ namespace Wakudori
 {
     internal sealed partial class EditForm
     {
-        private const int ToolbarWidth96 = 719; // 右端の区切り(11)と最小化・最大化(30×2), 消しゴム(30)の分を含む
+        private const int ToolbarWidth96 = 650; // 右端の区切り(11)と最小化・最大化(30×2), 消しゴム(30)の分を含む. 太さ・塗り・サイズのボタンはない(H32)
 
-        private enum BarIcon { Select, Pen, Eraser, Rect, Ellipse, Triangle, Line, Arrow, Text, Width, Fill, Size, Copy, Save, Minimize, Maximize, Restore, Close, Swatch }
+        private enum BarIcon { Select, Pen, Eraser, Rect, Ellipse, Triangle, Line, Arrow, Text, Copy, Save, Minimize, Maximize, Restore, Close, Swatch }
 
         private static readonly string[] ColorNames = { "クレイ", "赤", "黄", "緑", "青", "黒", "白" };
         private readonly ToolTip toolbarTips = new ToolTip();
@@ -18,10 +18,7 @@ namespace Wakudori
         private readonly List<BarButton> swatches = new List<BarButton>();
         private readonly List<Rectangle> separators = new List<Rectangle>();
         private readonly List<int> separatorXs = new List<int>();
-        private BarButton widthButton;
-        private BarButton fillButton;
         private BarButton eraserButton;
-        private BarButton sizeButton;
         private BarButton maximizeButton;
         private float toolbarScale;
 
@@ -34,7 +31,6 @@ namespace Wakudori
             AddToolButton(ref x, BarIcon.Pen, "ペン", EditPartKind.Pen);
             // 消しゴム(H29)はペンの右. 部品の種類ではないので, 道具のボタンの一覧(toolButtons)には入れない.
             eraserButton = AddBarButton(BarIcon.Eraser, "消しゴム(選んでいるときにもう一度押すと大きさ)", x, 28, 28, SelectEraser);
-            eraserButton.ShowsMenuMark = true;
             x += 30;
             AddToolButton(ref x, BarIcon.Rect, "四角", EditPartKind.Rect);
             AddToolButton(ref x, BarIcon.Ellipse, "丸", EditPartKind.Ellipse);
@@ -54,10 +50,7 @@ namespace Wakudori
                 x += 28;
             }
 
-            AddSeparator(ref x);
-            widthButton = AddBarButton(BarIcon.Width, "太さ", x, 28, 28, ShowWidthOptions);
-            fillButton = AddBarButton(BarIcon.Fill, "塗り", x + 30, 28, 28, ShowFillOptions);
-            sizeButton = AddBarButton(BarIcon.Size, "文字のサイズ", x, 44, 24, ShowSizeOptions);
+            // 太さ, 塗り, 文字のサイズは, 選んでいる道具のボタンをもう一度押して選ぶ(H32)
             // 右端は左から コピー, 保存, 区切り, 最小化, 最大化(元に戻す), 閉じる(右の余白6, 30ずつ).
             AddBarButton(BarIcon.Copy, "コピー(Ctrl+C)", -164, 28, 28, CopyEditedImage);
             AddBarButton(BarIcon.Save, "保存(Ctrl+S)", -134, 28, 28, SaveEditedImage);
@@ -123,8 +116,9 @@ namespace Wakudori
 
         private void AddToolButton(ref int x, BarIcon icon, string title, EditPartKind? kind)
         {
-            BarButton button = AddBarButton(icon, title, x, 28, 28, delegate { SelectTool(kind); });
+            BarButton button = AddBarButton(icon, title, x, 28, 28, delegate { OnToolButton(kind); });
             button.Tag = kind;
+            if (kind.HasValue) toolbarTips.SetToolTip(button, title + "(選んでいるときにもう一度押すと" + (kind == EditPartKind.Text ? "サイズ" : IsShapeTool(kind.Value) ? "太さと塗り" : "太さ") + ")");
             toolButtons.Add(button);
             x += 30;
         }
@@ -151,19 +145,16 @@ namespace Wakudori
 
         private void UpdateToolbar()
         {
-            foreach (BarButton button in toolButtons)
-                button.Active = !eraser && (EditPartKind?)button.Tag == tool;
-            eraserButton.Active = eraser;
-
             EditPart selected = doc.Selected;
-            bool textMode = tool == EditPartKind.Text || (selected != null && selected.Kind == EditPartKind.Text);
-            widthButton.Visible = fillButton.Visible = !textMode;
-            sizeButton.Visible = textMode;
-            if (textMode)
+            foreach (BarButton button in toolButtons)
             {
-                sizeButton.Text = (selected == null ? doc.Defaults.FontSize : selected.FontSize).ToString();
-                sizeButton.AccessibleName = "文字のサイズ " + sizeButton.Text;
+                EditPartKind? kind = (EditPartKind?)button.Tag;
+                button.Active = !eraser && kind == tool;
+                // 印: もう一度押すと設定が出る道具. 選んでいる道具か, 選んでいる部品の種類の道具(H32)
+                button.MenuMark = kind.HasValue && (button.Active || OptionsTargetsSelection(kind.Value));
             }
+            eraserButton.Active = eraser;
+            eraserButton.MenuMark = eraser;
 
             Color color = selected == null ? doc.Defaults.Color :
                 selected.Color.IsEmpty ? selected.FillColor : selected.Color;
@@ -183,13 +174,22 @@ namespace Wakudori
         {
             private BarIcon icon;
             private float scale;
-            private Font sizeFont;
             private bool active;
             private bool hot;
 
             public Color Swatch { get; set; }
-            // 選んでいる間, 右下に小さな三角を出す(もう一度押すと選択肢が出る印. 消しゴムの大きさ. H31)
-            public bool ShowsMenuMark { get; set; }
+            // 右下の小さな三角(もう一度押すと選択肢が出る印. H31, H32)
+            private bool menuMark;
+            public bool MenuMark
+            {
+                get { return menuMark; }
+                set
+                {
+                    if (menuMark == value) return;
+                    menuMark = value;
+                    Invalidate();
+                }
+            }
 
             public BarIcon Icon
             {
@@ -211,11 +211,6 @@ namespace Wakudori
             {
                 if (scale == value) return;
                 scale = value;
-                if (sizeFont != null)
-                {
-                    sizeFont.Dispose();
-                    sizeFont = Theme.Body(12 * scale);
-                }
                 Invalidate();
             }
 
@@ -234,7 +229,6 @@ namespace Wakudori
             {
                 this.icon = icon;
                 this.scale = scale;
-                if (icon == BarIcon.Size) sizeFont = Theme.Body(12 * scale);
                 BackColor = Theme.Bg;
                 Cursor = Cursors.Default;
                 TabStop = false;
@@ -264,12 +258,6 @@ namespace Wakudori
                 Invalidate();
             }
 
-            protected override void Dispose(bool disposing)
-            {
-                base.Dispose(disposing);
-                if (disposing && sizeFont != null) sizeFont.Dispose();
-            }
-
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
@@ -278,11 +266,6 @@ namespace Wakudori
                 if (icon == BarIcon.Swatch)
                 {
                     DrawSwatch(g);
-                    return;
-                }
-                if (icon == BarIcon.Size)
-                {
-                    DrawSize(g);
                     return;
                 }
 
@@ -312,29 +295,12 @@ namespace Wakudori
                 DrawIcon(g, icon, hot && close ? Color.White : Theme.Text);
                 g.Restore(state);
 
-                if (Active && ShowsMenuMark)
+                if (MenuMark)
                     using (SolidBrush mark = new SolidBrush(Theme.TextTertiary))
                     {
                         float r = Width - 2 * scale, b = Height - 4 * scale;
                         g.FillPolygon(mark, new[] { new PointF(r - 6 * scale, b - 3 * scale), new PointF(r, b - 3 * scale), new PointF(r - 3 * scale, b) });
                     }
-            }
-
-            private void DrawSize(Graphics g)
-            {
-                using (GraphicsPath path = Theme.RoundedRect(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 5 * scale))
-                using (SolidBrush surface = new SolidBrush(Theme.Surface))
-                using (Pen border = new Pen(Theme.Border))
-                {
-                    g.FillPath(surface, path);
-                    g.DrawPath(border, path);
-                }
-                int padding = (int)Math.Round(5 * scale);
-                Rectangle label = Rectangle.Inflate(ClientRectangle, -padding, 0);
-                TextRenderer.DrawText(g, Text, sizeFont, label, Theme.Text,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(g, "▾", sizeFont, label, Theme.Text,
-                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
 
             private void DrawSwatch(Graphics g)
@@ -411,24 +377,6 @@ namespace Wakudori
                         });
                         path.AddPolygon(new[] { new PointF(8, 6), new PointF(9.1f, 9.3f), new PointF(6.9f, 9.3f) });
                         g.FillPath(ink, path);
-                        return;
-                    case BarIcon.Width:
-                        float[] heights = { 4, 8, 12.5f };
-                        for (int i = 0; i < heights.Length; i++)
-                        {
-                            path.Reset();
-                            path.AddLine(2, heights[i], 14, heights[i]);
-                            pen.Width = i + 1;
-                            g.DrawPath(pen, path);
-                        }
-                        return;
-                    case BarIcon.Fill:
-                        using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(3, 3, 10, 10), 1.5f))
-                        using (SolidBrush fill = new SolidBrush(Color.FromArgb(89, Theme.Text)))
-                        {
-                            g.FillPath(fill, rect);
-                            g.DrawPath(pen, rect);
-                        }
                         return;
                     case BarIcon.Copy:
                         using (GraphicsPath rect = Theme.RoundedRect(new RectangleF(5.5f, 5.5f, 8, 8.5f), 1))

@@ -239,6 +239,25 @@ internal static class Program
         Check(shapes.Dirty && shapes.Undo() && shapes.Parts.Count == 4, "one undo restores everything erased in the drag");
     }
 
+    // 太さは道具ごとに覚える(H32)
+    private static void WidthsPerTool()
+    {
+        EditDoc doc = new EditDoc(new Size(200, 100));
+        doc.SetStrokeWidth(EditPartKind.Pen, 8);
+        EditPart pen = EditPart.CreatePen(new PointF(10, 10), doc.Defaults);
+        Check(pen.StrokeWidth == 8 && Shape(doc, EditPartKind.Rect).StrokeWidth == 4 &&
+            EditPart.FromDrag(EditPartKind.Line, new PointF(0, 0), new PointF(50, 50), doc.Defaults, false).StrokeWidth == 4,
+            "changing the pen width leaves other tools at their own width");
+        doc.SetStrokeWidth(EditPartKind.Rect, 2);
+        Check(Shape(doc, EditPartKind.Rect).StrokeWidth == 2 && Shape(doc, EditPartKind.Ellipse).StrokeWidth == 4 &&
+            EditPart.CreatePen(new PointF(10, 10), doc.Defaults).StrokeWidth == 8, "each shape tool keeps its own width");
+        EditPart rect = Shape(doc, EditPartKind.Rect);
+        doc.Add(rect);
+        doc.SetStrokeWidth(EditPartKind.Rect, 8);
+        Check(rect.StrokeWidth == 8 && doc.Defaults.StrokeWidthOf(EditPartKind.Rect) == 2,
+            "with a part selected, the width changes the part and not the tool");
+    }
+
     // 塗りは次の1つだけ. 2つ目からの図形はいつも塗りなし
     private static void FillDoesNotStick()
     {
@@ -280,14 +299,14 @@ internal static class Program
             doc.Defaults.FontSizes.SequenceEqual(new[] { 18, 23, 30, 40, 60, 80 }), "choices are rounded to image pixels for the monitor scale");
         doc.SetColor(Color.Red);
         doc.SetFillColor(Color.Yellow);
-        doc.SetStrokeWidth(10);
+        doc.SetStrokeWidth(EditPartKind.Rect, 10);
         doc.SetFontSize(40);
         EditPart rect = Shape(doc, EditPartKind.Rect);
         Check(rect.Color == Color.Red && rect.FillColor == Color.Yellow && rect.StrokeWidth == 10 && !doc.Dirty,
             "changes with no selection apply to the next placement");
         doc.Add(rect);
         doc.SetColor(Color.Blue);
-        doc.SetStrokeWidth(3);
+        doc.SetStrokeWidth(EditPartKind.Rect, 3);
         doc.SetFillColor(Color.Green);
         Check(rect.Color == Color.Blue && rect.FillColor == Color.Green && rect.StrokeWidth == 3 &&
             Shape(doc, EditPartKind.Rect).Color == Color.Red, "style changes affect the selected part and preserve placement defaults");
@@ -425,6 +444,7 @@ internal static class Program
         History();
         StylesAndText();
         FillDoesNotStick();
+        WidthsPerTool();
         Eraser();
         ViewAndWindow();
         ClickDoesNotChangeHistory();

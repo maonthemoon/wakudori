@@ -201,6 +201,35 @@ namespace Wakudori
             Redraw();
         }
 
+        // 道具のボタン(H32): 選んでいる道具か, 選んでいる部品の種類の道具をもう一度押すと, その設定を出す
+        private void OnToolButton(EditPartKind? kind)
+        {
+            if (kind.HasValue && !eraser && (tool == kind || OptionsTargetsSelection(kind.Value)))
+            {
+                ShowToolOptions(kind.Value, ToolButtonOf(kind.Value));
+                return;
+            }
+            SelectTool(kind);
+        }
+
+        // 選択の道具で, kindの部品を選んでいるか(そのときの設定は選んだ部品に当たる)
+        private bool OptionsTargetsSelection(EditPartKind kind)
+        {
+            return !tool.HasValue && !eraser && doc.Selected != null && doc.Selected.Kind == kind;
+        }
+
+        private static bool IsShapeTool(EditPartKind kind)
+        {
+            return kind == EditPartKind.Rect || kind == EditPartKind.Ellipse || kind == EditPartKind.Triangle;
+        }
+
+        private BarButton ToolButtonOf(EditPartKind kind)
+        {
+            foreach (BarButton button in toolButtons)
+                if ((EditPartKind?)button.Tag == kind) return button;
+            return null;
+        }
+
         private void SelectEraser()
         {
             if (eraser)

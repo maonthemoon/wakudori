@@ -10,21 +10,43 @@ namespace Wakudori
     {
         private ToolStripDropDown optionsPopup;
 
-        private void ShowWidthOptions()
+        // 道具の設定(H32): 選んでいる道具か, 選んでいる部品の種類の道具のボタンをもう一度押すと出る.
+        // 部品を選んでいればその部品に当て, なければその道具で次に置く部品に当てる.
+        private void ShowToolOptions(EditPartKind kind, BarButton anchor)
         {
-            float current = doc.Selected == null ? doc.Defaults.StrokeWidth : doc.Selected.StrokeWidth;
+            EditPart target = OptionsTargetsSelection(kind) ? doc.Selected : null;
+            List<OptionRow> rows = new List<OptionRow>();
+            if (kind == EditPartKind.Text) rows.Add(new OptionRow("サイズ", SizeChoices(target)));
+            else
+            {
+                rows.Add(new OptionRow("太さ", WidthChoices(kind, target)));
+                if (IsShapeTool(kind)) rows.Add(new OptionRow("塗り", FillChoices(target)));
+            }
+            ShowOptionRows(anchor, rows);
+        }
+
+        // 太さは今の色の, その太さの短い横線で見せる(H32. モックのB)
+        private List<OptionButton> WidthChoices(EditPartKind kind, EditPart target)
+        {
+            float current = target != null ? target.StrokeWidth : doc.Defaults.StrokeWidthOf(kind);
+            Color color = target != null ? (target.Color.IsEmpty ? Theme.Text : target.Color) : doc.Defaults.Color;
             List<OptionButton> choices = new List<OptionButton>();
             foreach (int option in doc.Defaults.StrokeWidths)
             {
                 int width = option;
-                choices.Add(new OptionButton(new Size(S(32), S(24)), width.ToString(), width == current,
+                choices.Add(new OptionButton(new Size(S(32), S(28)), "太さ " + width, width == current,
                     delegate(Graphics g, Rectangle r)
                     {
-                        using (Pen pen = new Pen(Theme.Text, width))
-                            g.DrawLine(pen, S(6), r.Height / 2f, r.Right - S(6), r.Height / 2f);
-                    }, delegate { doc.SetStrokeWidth(width); Redraw(); }));
+                        float y = r.Height / 2f, left = S(6), right = r.Width - S(6);
+                        // 白は地に溶けるので, 灰色の縁を付ける
+                        if (color.ToArgb() == Color.White.ToArgb())
+                            using (Pen edge = new Pen(Theme.Border, width + 2) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                                g.DrawLine(edge, left, y, right, y);
+                        using (Pen pen = new Pen(color, width) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                            g.DrawLine(pen, left, y, right, y);
+                    }, delegate { doc.SetStrokeWidth(kind, width); Redraw(); }));
             }
-            ShowOptions(widthButton, choices, false);
+            return choices;
         }
 
         // 消しゴムの大きさ(H31). 選択肢はカーソルと同じ輪で見せる(輪の大きさで違いが分かる)
@@ -55,19 +77,19 @@ namespace Wakudori
             }
         }
 
-        private void ShowFillOptions()
+        private List<OptionButton> FillChoices(EditPart target)
         {
-            Color current = doc.Selected == null ? doc.Defaults.FillColor : doc.Selected.FillColor;
+            Color current = target != null ? target.FillColor : doc.Defaults.FillColor;
             List<OptionButton> choices = new List<OptionButton>();
             choices.Add(FillOption("なし", Color.Empty, current));
             for (int i = 0; i < EditDefaults.Colors.Count; i++)
                 choices.Add(FillOption(ColorNames[i], EditDefaults.Colors[i], current));
-            ShowOptions(fillButton, choices, false);
+            return choices;
         }
 
         private OptionButton FillOption(string label, Color color, Color current)
         {
-            return new OptionButton(new Size(S(26), S(26)), label, color.ToArgb() == current.ToArgb(),
+            return new OptionButton(new Size(S(26), S(28)), "塗り " + label, color.ToArgb() == current.ToArgb(),
                 delegate(Graphics g, Rectangle r)
                 {
                     int d = S(18);
@@ -82,34 +104,120 @@ namespace Wakudori
                 }, delegate { doc.SetFillColor(color); Redraw(); });
         }
 
-        private void ShowSizeOptions()
+        private List<OptionButton> SizeChoices(EditPart target)
         {
-            float current = doc.Selected == null ? doc.Defaults.FontSize : doc.Selected.FontSize;
+            float current = target != null ? target.FontSize : doc.Defaults.FontSize;
             List<OptionButton> choices = new List<OptionButton>();
             foreach (int option in doc.Defaults.FontSizes)
             {
                 int size = option;
                 string label = size.ToString();
-                choices.Add(new OptionButton(new Size(S(46), S(24)), label, size == current,
+                choices.Add(new OptionButton(new Size(S(40), S(28)), "サイズ " + label, size == current,
                     delegate(Graphics g, Rectangle r)
                     {
                         using (Font font = Theme.Body(S(12)))
                             TextRenderer.DrawText(g, label, font, r, Theme.Text,
                                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                    }, delegate
-                    {
-                        EditPart part = doc.Selected;
-                        if (part != null && part.FontSize != size)
-                        {
-                            SizeF bounds = MeasureText(part.Text, size);
-                            doc.SetFontSize(size);
-                            part.SetTextSize(bounds);
-                        }
-                        else doc.SetFontSize(size);
-                        Redraw();
-                    }));
+                    }, delegate { SetTextSize(size); }));
             }
-            ShowOptions(sizeButton, choices, true);
+            return choices;
+        }
+
+        // 選んだ文字があればその大きさを変え(囲む四角も測り直す), なければ次に置く文字の大きさを変える
+        private void SetTextSize(float size)
+        {
+            EditPart part = doc.Selected;
+            if (part != null && part.Kind == EditPartKind.Text && part.FontSize != size)
+            {
+                SizeF bounds = MeasureText(part.Text, size);
+                doc.SetFontSize(size);
+                part.SetTextSize(bounds);
+            }
+            else doc.SetFontSize(size);
+            Redraw();
+        }
+
+        private sealed class OptionRow
+        {
+            public readonly string Label;
+            public readonly List<OptionButton> Items;
+
+            public OptionRow(string label, List<OptionButton> items)
+            {
+                Label = label;
+                Items = items;
+            }
+        }
+
+        // 行ごとに見出しと選択肢を並べる(太さと塗りなど)
+        private void ShowOptionRows(BarButton anchor, List<OptionRow> rows)
+        {
+            if (optionsPopup != null) optionsPopup.Dispose();
+            int padding = S(6), labelWidth = S(36), width = 0, height = 0;
+            List<int> rowHeights = new List<int>();
+            foreach (OptionRow row in rows)
+            {
+                int w = 0, h = 0;
+                foreach (OptionButton item in row.Items)
+                {
+                    w += item.Width;
+                    h = Math.Max(h, item.Height);
+                }
+                width = Math.Max(width, w);
+                height += h;
+                rowHeights.Add(h);
+            }
+            Size size = new Size(labelWidth + width + 2 * padding + 1, height + 2 * padding + 1);
+            optionsPopup = new ToolStripDropDown
+            {
+                AutoSize = false,
+                Padding = new Padding(padding),
+                Size = size,
+                LayoutStyle = ToolStripLayoutStyle.Flow,
+                Renderer = new OptionsRenderer(S(8))
+            };
+            FlowLayoutSettings layout = (FlowLayoutSettings)optionsPopup.LayoutSettings;
+            layout.FlowDirection = FlowDirection.LeftToRight;
+            layout.WrapContents = true;
+            ToolStripDropDown popup = optionsPopup;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                popup.Items.Add(new OptionLabel(rows[i].Label, new Size(labelWidth, rowHeights[i]), S(11)));
+                ToolStripItem last = null;
+                foreach (OptionButton choice in rows[i].Items)
+                {
+                    choice.Click += delegate { popup.Close(ToolStripDropDownCloseReason.ItemClicked); };
+                    popup.Items.Add(choice);
+                    last = choice;
+                }
+                if (last != null) layout.SetFlowBreak(last, true);
+            }
+            using (GraphicsPath path = Theme.RoundedRect(new Rectangle(Point.Empty, size), S(8)))
+                popup.Region = new Region(path);
+            popup.Show(anchor, new Point(0, anchor.Height), ToolStripDropDownDirection.BelowRight);
+        }
+
+        // 行の見出し(押せない)
+        private sealed class OptionLabel : ToolStripItem
+        {
+            private readonly float fontSize;
+
+            public OptionLabel(string text, Size size, float fontSize)
+                : base(text, null, null)
+            {
+                this.fontSize = fontSize;
+                AutoSize = false;
+                Margin = Padding.Empty;
+                Size = size;
+                Enabled = false;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                using (Font font = Theme.Body(fontSize))
+                    TextRenderer.DrawText(e.Graphics, Text, font, new Rectangle(Point.Empty, Size), Theme.TextTertiary,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
         }
 
         private void ShowOptions(BarButton anchor, List<OptionButton> choices, bool vertical)

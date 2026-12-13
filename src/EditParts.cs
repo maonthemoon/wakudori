@@ -93,7 +93,7 @@ namespace Wakudori
                 // 真横・真上へのドラッグでも, 囲む四角には幅と高さを持たせる.
                 if (dx == 0) dx = 2f;
                 if (dy == 0) dy = 2f;
-                EditPart shape = new EditPart(kind, hide ? Color.Empty : defaults.Color, defaults.StrokeWidth);
+                EditPart shape = new EditPart(kind, hide ? Color.Empty : defaults.Color, defaults.StrokeWidthOf(kind));
                 shape.rect = Between(start, new PointF(start.X + dx, start.Y + dy));
                 shape.FillColor = hide ? Color.Black : defaults.FillColor;
                 return shape;
@@ -101,7 +101,7 @@ namespace Wakudori
 
             if (kind != EditPartKind.Line && kind != EditPartKind.Arrow) return null;
             if (DistanceSquared(end, start) < 9) return null;
-            EditPart line = new EditPart(kind, defaults.Color, defaults.StrokeWidth);
+            EditPart line = new EditPart(kind, defaults.Color, defaults.StrokeWidthOf(kind));
             line.Start = start;
             line.End = shift ? SnapTo45(start, end) : end;
             return line;
@@ -109,7 +109,7 @@ namespace Wakudori
 
         public static EditPart CreatePen(PointF start, EditDefaults defaults)
         {
-            EditPart pen = new EditPart(EditPartKind.Pen, defaults.Color, defaults.StrokeWidth);
+            EditPart pen = new EditPart(EditPartKind.Pen, defaults.Color, defaults.StrokeWidthOf(EditPartKind.Pen));
             pen.points = new List<PointF> { start };
             pen.Points = pen.points.AsReadOnly();
             pen.rect = new RectangleF(start, SizeF.Empty);

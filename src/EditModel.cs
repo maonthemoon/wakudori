@@ -22,8 +22,20 @@ namespace Wakudori
         public ReadOnlyCollection<int> FontSizes { get; private set; }
         public Color Color { get; internal set; }
         public Color FillColor { get; internal set; }
-        public float StrokeWidth { get; internal set; }
         public float FontSize { get; internal set; }
+        // 太さは道具ごとに覚える(ペンを8にしても四角は4のまま. H32). まだ選んでいない道具は真ん中の太さ
+        private readonly Dictionary<EditPartKind, float> strokeWidths = new Dictionary<EditPartKind, float>();
+
+        public float StrokeWidthOf(EditPartKind kind)
+        {
+            float width;
+            return strokeWidths.TryGetValue(kind, out width) ? width : StrokeWidths[1];
+        }
+
+        internal void SetStrokeWidth(EditPartKind kind, float width)
+        {
+            strokeWidths[kind] = width;
+        }
 
         private EditDefaults(float scale)
         {
@@ -31,7 +43,6 @@ namespace Wakudori
             FontSizes = ScaleOptions(scale, new[] { 14, 18, 24, 32, 48, 64 });
             Color = Colors[0];
             FillColor = Color.Empty;
-            StrokeWidth = StrokeWidths[1];
             FontSize = FontSizes[2];
         }
 
@@ -228,11 +239,12 @@ namespace Wakudori
             CommitChange();
         }
 
-        public void SetStrokeWidth(float width)
+        // 選んだ部品があればその太さを変え, なければkindの道具で次に置く部品の太さを変える
+        public void SetStrokeWidth(EditPartKind kind, float width)
         {
             if (Selected == null)
             {
-                Defaults.StrokeWidth = width;
+                Defaults.SetStrokeWidth(kind, width);
                 return;
             }
 
