@@ -29,6 +29,7 @@ public static class WakudoriRequest
 
     // 常駐しているWakudoriに頼む. 終了コードを返す. Wakudoriが起動していないか返事がなければnull.
     // hide: この窓が範囲に重なっていれば, 撮る間だけ隠す(IntPtr.Zeroなら隠さない). 撮った後は見せるが前面には戻さない.
+    // 隠した窓が消えきるまで待つ(最大0.4秒)ので, 自分の窓を自分で消せるなら(DWMWA_CLOAK), 消してからhideなしで頼む方が速い.
     public static int? Request(string region, string outPath, bool clipboard, IntPtr hide)
     {
         IntPtr window = FindWindowEx(new IntPtr(-3), IntPtr.Zero, null, "Wakudori Request"); // -3: メッセージ専用の窓から探す

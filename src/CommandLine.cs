@@ -18,7 +18,7 @@ namespace Wakudori
         public const int OffScreen = 3;
         public const int Failed = 4;
 
-        private const string Usage = "使い方: Wakudori.exe --capture <範囲名> [--out <ファイル>] [--clipboard]\n       Wakudori.exe --list";
+        private const string Usage = "使い方: Wakudori.exe --capture <範囲名> [--out <ファイル>] [--clipboard]\n       Wakudori.exe --list [--out <ファイル>]";
 
         public static string ListLine(SavedRegion r)
         {
@@ -48,7 +48,19 @@ namespace Wakudori
                         stderr.WriteLine("範囲のファイルを読めません: " + error);
                         return RegionNotFound;
                     }
-                    foreach (SavedRegion r in store.Regions) stdout.WriteLine(ListLine(r));
+                    if (o.Out == null)
+                    {
+                        foreach (SavedRegion r in store.Regions) stdout.WriteLine(ListLine(r));
+                        return Ok;
+                    }
+                    // ファイルに書く(UTF-8, 印(BOM)なし, 改行はCRLF). VBAなどで標準出力を受け取りにくいため
+                    string listPath = Path.GetFullPath(o.Out);
+                    string listDir = Path.GetDirectoryName(listPath);
+                    if (!string.IsNullOrEmpty(listDir)) Directory.CreateDirectory(listDir);
+                    StringBuilder lines = new StringBuilder();
+                    foreach (SavedRegion r in store.Regions) lines.Append(ListLine(r)).Append("\r\n");
+                    File.WriteAllText(listPath, lines.ToString(), new UTF8Encoding(false));
+                    stdout.WriteLine(listPath);
                     return Ok;
                 }
 

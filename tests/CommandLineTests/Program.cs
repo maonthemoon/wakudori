@@ -37,6 +37,9 @@ internal static class CommandLineTests
         Check("two outs", P(out e, "--capture", "A", "--out", "a.png", "--out", "b.png") == null && e != null);
         Check("unknown", P(out e, "--capture", "A", "--foo") == null && e == "知らない引数です: --foo");
         Check("list with capture", P(out e, "--list", "--capture", "A") == null && e != null);
+        o = P(out e, "--list", "--out", @"C:\work\regions.txt");
+        Check("list with out", o != null && o.List && o.Out == @"C:\work\regions.txt" && e == null);
+        Check("list with clipboard", P(out e, "--list", "--clipboard") == null && e != null);
         Check("name like option", P(out e, "--capture", "--list") != null);
 
         Rectangle[] two = { new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 2560, 1440) };

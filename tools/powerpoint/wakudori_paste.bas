@@ -11,8 +11,9 @@ Attribute VB_Name = "WakudoriPaste"
 ' 画像は縦横の比を保ったまま, 場所に収まる最大の大きさにし, 真ん中にそろえる.
 ' 貼った画像は元の場所と大きさを覚えていて, 名前も引き継ぐ. もう一度実行すると, 同じ場所で撮り直せる.
 ' 置き換えた図形はCtrl+Zで戻せる.
-' 撮るときは, トレイで動いているWakudoriに頼む(撮るたびに起動しないので速い). そのとき, このPowerPointの窓が
-' 撮る範囲に重なっていれば, Wakudoriが撮る間だけ窓を隠す. Wakudoriが起動していなければ, Wakudori.exeを起動して撮る.
+' 撮るときは, トレイで動いているWakudoriに頼む(撮るたびに起動しないので速い). Wakudoriが起動していなければ,
+' Wakudori.exeを起動して撮る. どちらも, 撮る間だけこのPowerPointの窓をクロークで消す(動きがなく, すぐ消えてすぐ戻る).
+' 窓をWakudoriに渡して隠してもらう(hide)より, 自分で消す方が待ちがない.
 Option Explicit
 
 Private Type COPYDATASTRUCT
@@ -21,7 +22,6 @@ Private Type COPYDATASTRUCT
     lpData As LongPtr
 End Type
 
-Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
 Private Declare PtrSafe Function FindWindowExW Lib "user32" (ByVal hWndParent As LongPtr, ByVal hWndChildAfter As LongPtr, _
     ByVal lpszClass As LongPtr, ByVal lpszWindow As LongPtr) As LongPtr
 Private Declare PtrSafe Function SendMessageTimeoutW Lib "user32" (ByVal hWnd As LongPtr, ByVal msg As Long, ByVal wParam As LongPtr, _
@@ -29,11 +29,12 @@ Private Declare PtrSafe Function SendMessageTimeoutW Lib "user32" (ByVal hWnd As
 Private Declare PtrSafe Function GetForegroundWindow Lib "user32" () As LongPtr
 Private Declare PtrSafe Function DwmSetWindowAttribute Lib "dwmapi" (ByVal hWnd As LongPtr, ByVal attr As Long, _
     ByRef value As Long, ByVal size As Long) As Long
+Private Declare PtrSafe Function DwmFlush Lib "dwmapi" () As Long
 
 Private Const WAKUDORI As String = "C:\Tools\Wakudori\bin\Wakudori.exe"
 Private Const REGION As String = "画面A"            ' 撮る範囲の名前(Wakudoriで保存した名前)
 Private Const PLACE As String = "貼る場所"           ' 貼る場所にする図形の名前
-Private Const HIDE_POWERPOINT As Boolean = True     ' Wakudoriが起動していないとき, 撮る間PowerPointを最小化する
+Private Const HIDE_POWERPOINT As Boolean = True     ' 撮る間PowerPointの窓を消す. 撮る範囲がいつも別のモニターにあるならFalseでよい
 Private Const BOX_TAG As String = "WAKUDORI_BOX"   ' 貼った画像が覚えておく, 元の場所と大きさ
 Private Const TITLE As String = "Wakudoriで撮って貼る"
 
@@ -145,41 +146,41 @@ End Sub
 ' Wakudoriで撮ってpathに保存する. 終了コードを返す(Wakudori.exeを動かせなければ-1)
 Private Function Capture(ByVal regionName As String, ByVal path As String, ByVal selfWindow As LongPtr) As Long
     If Dir$(path) <> "" Then Kill path
-    ' 撮る間だけ, この窓が消えるときのアニメーションを止める. Wakudoriは消えきるまで待つので止めなくても写らないが, 待ちが短くなる
-    Dim disableIt As Long, enableIt As Long
-    disableIt = 1
-    DwmSetWindowAttribute selfWindow, 3, disableIt, 4 ' 3: DWMWA_TRANSITIONS_FORCEDISABLED
-    Capture = Request(regionName, path, selfWindow)
-    DwmSetWindowAttribute selfWindow, 3, enableIt, 4
-    If Capture >= 0 Then
-        On Error Resume Next
-        ActiveWindow.Activate ' Wakudoriが窓を隠して戻したあと, 前面に戻す
-        Exit Function
+    Dim cloak As Long
+    If HIDE_POWERPOINT Then
+        cloak = 1
+        DwmSetWindowAttribute selfWindow, 13, cloak, 4 ' 13: DWMWA_CLOAK. 自分のプロセスの窓だけ消せる
+        DwmFlush ' 消えたことが画面に出るまで待つ
+        DwmFlush
     End If
 
-    ' Wakudoriが起動していない: Wakudori.exeを起動して撮る. 重なりは分からないので, 最小化して撮る
-    Dim state As Long
+    Capture = Request(regionName, path)
+    If Capture < 0 Then
+        ' Wakudoriが起動していない: Wakudori.exeを起動して撮る
+        On Error Resume Next
+        Capture = CreateObject("WScript.Shell").Run("""" & WAKUDORI & """ --capture """ & regionName & """ --out """ & path & """", 0, True)
+        If Err.Number <> 0 Then Capture = -1
+        On Error GoTo 0
+    End If
+
     If HIDE_POWERPOINT Then
-        state = Application.WindowState
-        Application.WindowState = ppWindowMinimized
-        Sleep 400 ' 最小化の動きが終わり, 下の画面が見えるまで待つ
+        cloak = 0
+        DwmSetWindowAttribute selfWindow, 13, cloak, 4
     End If
     On Error Resume Next
-    Capture = CreateObject("WScript.Shell").Run("""" & WAKUDORI & """ --capture """ & regionName & """ --out """ & path & """", 0, True)
-    If Err.Number <> 0 Then Capture = -1
-    On Error GoTo 0
-    If HIDE_POWERPOINT Then Application.WindowState = state
+    ActiveWindow.Activate
 End Function
 
 ' トレイで動いているWakudoriに頼んで撮る(WM_COPYDATA). 終了コードを返す. Wakudoriが見つからないか返事がなければ-2
-Private Function Request(ByVal regionName As String, ByVal path As String, ByVal selfWindow As LongPtr) As Long
+' 窓は自分で消しているので, hideは渡さない
+Private Function Request(ByVal regionName As String, ByVal path As String) As Long
     Dim target As LongPtr, requestTitle As String
     requestTitle = "Wakudori Request"
     target = FindWindowExW(-3, 0, 0, StrPtr(requestTitle)) ' -3: メッセージ専用の窓から探す
     If target = 0 Then Request = -2: Exit Function
 
     Dim text As String, data As COPYDATASTRUCT, result As LongPtr
-    text = "capture=" & regionName & vbLf & "out=" & path & vbLf & "hide=" & CStr(selfWindow)
+    text = "capture=" & regionName & vbLf & "out=" & path
     data.dwData = 1
     data.cbData = LenB(text)
     data.lpData = StrPtr(text)

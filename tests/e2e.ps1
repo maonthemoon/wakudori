@@ -1055,6 +1055,13 @@ try {
             $code = $LASTEXITCODE
             Check "6 Pythonの例で頼むと撮れる($code)" ($code -eq 0 -and (Test-Path -LiteralPath $pyPng))
 
+            # --list --out: 範囲の一覧をファイルに書く(VBAなど向け)
+            $listFile = Join-Path $requestDir "regions.txt"
+            $p = Start-Process -FilePath $Exe -ArgumentList @("--list", "--out", "`"$listFile`"") -Wait -PassThru
+            $listText = if (Test-Path -LiteralPath $listFile) { [IO.File]::ReadAllText($listFile, [Text.Encoding]::UTF8) } else { "" }
+            Check "6 --list --outで範囲の一覧をファイルに書く($($p.ExitCode))" (
+                $p.ExitCode -eq 0 -and $listText -eq "request-test`t$($region.x)`t$($region.y)`t100`t80`r`n")
+
             Check "6 ない範囲の名前には2が返る" ([E2E]::RequestCapture("capture=no-such-region") -eq 2)
             Check "6 読めない頼みには1が返る" ([E2E]::RequestCapture("capture=request-test`nfoo=1") -eq 1)
             Save-Screen "6-request"

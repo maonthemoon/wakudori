@@ -26,6 +26,12 @@ namespace Wakudori
         private static extern bool GetWindowRect(IntPtr hWnd, out NativeMethods.RECT rect);
         [DllImport("dwmapi.dll")]
         private static extern int DwmFlush();
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out NativeMethods.RECT value, int size);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+        private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        private const int DWMWA_CLOAKED = 14;
 
         // hideWindow: 範囲に重なっていれば, 撮る間だけ隠す窓(頼んだアプリの窓). IntPtr.Zeroなら隠さない.
         // savedPath: 保存したファイル(保存しなければnull). error: 失敗の理由.
@@ -100,35 +106,73 @@ namespace Wakudori
         private static bool HideIfOverlapping(IntPtr window, Rectangle bounds, out Bitmap before)
         {
             before = null;
-            if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window)) return false;
-            NativeMethods.RECT r;
-            if (!GetWindowRect(window, out r)) return false;
-            if (!Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom).IntersectsWith(bounds)) return false;
+            if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window) || IsCloaked(window)) return false;
+            if (!VisibleFrame(window).IntersectsWith(bounds)) return false;
             before = CaptureOutput.CaptureScreen(bounds);
             ShowWindow(window, SW_HIDE);
             return true;
         }
 
-        // 隠した窓が消えきるまでの最大の待ち. 窓が消えるときのアニメーション(フェード)は0.2秒ほど
-        private const int SettleTimeoutMs = 600;
+        // 窓の見えている枠. Windows 10と11の窓の周りには見えない縁(7pxほど)があり, GetWindowRectはそれを含むので,
+        // 縁だけが範囲にかかる窓まで隠して待つことになる. DWMの枠が取れなければGetWindowRect
+        private static Rectangle VisibleFrame(IntPtr window)
+        {
+            NativeMethods.RECT r;
+            try
+            {
+                if (DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(NativeMethods.RECT))) == 0)
+                    return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            }
+            catch (DllNotFoundException)
+            {
+            }
+            if (!GetWindowRect(window, out r)) return Rectangle.Empty;
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        }
+
+        // 頼む側がクロークで消した窓は, IsWindowVisibleでは見えている扱いになるが, 画面には写らないので隠さない
+        private static bool IsCloaked(IntPtr window)
+        {
+            try
+            {
+                int cloaked;
+                return DwmGetWindowAttribute(window, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0;
+            }
+            catch (DllNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        // 隠した窓が消えきるまでの最大の待ち. 窓が消えるときのアニメーション(フェード)は0.2秒ほど.
+        // 範囲の中で動画などが動き続けていると絵が落ち着かず, 毎回この上限まで待つので短めにする
+        private const int SettleTimeoutMs = 400;
+        // 隠しても絵が隠す前のまま変わらないとみなすまでの時間. フェードは隠してすぐ始まるので,
+        // これだけ隠す前と同じなら, 窓は別の窓に覆われているなどで, 隠しても画面が変わらない
+        private const int UnchangedMs = 100;
 
         // 隠したあと, 範囲の絵が落ち着くまで待って撮る(H30. 2026-12-13). Windowsのアニメーションが有効だと,
         // 窓はフェードしながら消えるので, 決まった時間だけ待つと消えかけの窓が写る(会社PCで残像が出た).
         // 画面の合成を待つごとに撮り, 続けて2回同じで, しかも隠す前の絵と違えば消えきったとみなす.
-        // 隠す前と同じ絵は, まだ消え始めていない. 範囲の中で動画などが動き続けていれば, 最大の待ちで撮る.
+        // 隠す前と同じ絵は, まだ消え始めていない. ただし隠す前と同じ絵がUnchangedMs続いたら, 隠しても変わらない窓とみなして終える.
+        // 範囲の中で動画などが動き続けていれば, 最大の待ちで撮る.
         private static Bitmap CaptureWhenSettled(Rectangle bounds, Bitmap before)
         {
             Stopwatch watch = Stopwatch.StartNew();
             WaitForFrame();
             WaitForFrame();
             Bitmap last = CaptureOutput.CaptureScreen(bounds);
+            long changedAt = SamePixels(last, before) ? -1 : watch.ElapsedMilliseconds; // 隠す前と違う絵が初めて出た時(-1はまだ)
             try
             {
                 while (watch.ElapsedMilliseconds < SettleTimeoutMs)
                 {
                     WaitForFrame();
                     Bitmap next = CaptureOutput.CaptureScreen(bounds);
-                    bool settled = SamePixels(last, next) && !SamePixels(next, before);
+                    bool unchanged = SamePixels(next, before);
+                    if (!unchanged && changedAt < 0) changedAt = watch.ElapsedMilliseconds;
+                    bool settled = (SamePixels(last, next) && !unchanged) ||
+                        (changedAt < 0 && watch.ElapsedMilliseconds >= UnchangedMs);
                     last.Dispose();
                     last = next;
                     if (settled) break;

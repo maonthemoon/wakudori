@@ -46,7 +46,7 @@ namespace Wakudori
                     return null;
                 }
             }
-            if (o.List && (o.Capture != null || o.Out != null || o.Clipboard)) error = "--listはほかの引数と一緒に使えません.";
+            if (o.List && (o.Capture != null || o.Clipboard)) error = "--listは--outのほかの引数と一緒に使えません.";
             else if (!o.List && o.Capture == null) error = "--captureか--listを指定してください.";
             return error == null ? o : null;
         }

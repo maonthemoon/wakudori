@@ -37,7 +37,8 @@ _user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.W
 
 def request(region, out=None, clipboard=False, hide=0, timeout_ms=10000):
     """常駐しているWakudoriに頼む. 終了コードを返す. Wakudoriが起動していないか返事がなければNone.
-    hide: この窓(ハンドル)が範囲に重なっていれば, 撮る間だけ隠す. 撮った後は見せるが前面には戻さない."""
+    hide: この窓(ハンドル)が範囲に重なっていれば, 撮る間だけ隠す. 撮った後は見せるが前面には戻さない.
+    隠した窓が消えきるまで待つ(最大0.4秒)ので, 自分の窓を自分で消せるなら(DWMWA_CLOAK), 消してからhideなしで頼む方が速い."""
     window = _user32.FindWindowExW(HWND_MESSAGE, None, None, "Wakudori Request")
     if not window:
         return None
