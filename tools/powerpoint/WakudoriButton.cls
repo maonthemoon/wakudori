@@ -99,7 +99,7 @@ Private Sub Press()
     If isEnabled Then body.BackColor = backPress
 End Sub
 
-Private Sub Release()
+Private Sub Unpress()
     If isEnabled Then body.BackColor = backHover
 End Sub
 
@@ -124,11 +124,11 @@ Private Sub face_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVa
 End Sub
 
 Private Sub body_MouseUp(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
-    Release
+    Unpress
 End Sub
 
 Private Sub face_MouseUp(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
-    Release
+    Unpress
 End Sub
 
 Private Sub body_Click()
