@@ -27,6 +27,8 @@ Private Declare PtrSafe Function FindWindowExW Lib "user32" (ByVal hWndParent As
 Private Declare PtrSafe Function SendMessageTimeoutW Lib "user32" (ByVal hWnd As LongPtr, ByVal msg As Long, ByVal wParam As LongPtr, _
     ByRef lParam As COPYDATASTRUCT, ByVal flags As Long, ByVal timeout As Long, ByRef result As LongPtr) As LongPtr
 Private Declare PtrSafe Function GetForegroundWindow Lib "user32" () As LongPtr
+Private Declare PtrSafe Function DwmSetWindowAttribute Lib "dwmapi" (ByVal hWnd As LongPtr, ByVal attr As Long, _
+    ByRef value As Long, ByVal size As Long) As Long
 
 Private Const WAKUDORI As String = "C:\Tools\Wakudori\bin\Wakudori.exe"
 Private Const REGION As String = "画面A"            ' 撮る範囲の名前(Wakudoriで保存した名前)
@@ -106,7 +108,7 @@ Private Sub PasteRegion(ByVal regionName As String)
     pic.Select
 End Sub
 
- 選んでいる図形が1つならそれ, なければ「貼る場所」という名前か文字の図形. どれもなければNothing
+' 選んでいる図形が1つならそれ, なければ「貼る場所」という名前か文字の図形. どれもなければNothing
 Private Function PlaceShape(ByVal sld As Slide) As Shape
     On Error Resume Next
     If ActiveWindow.Selection.Type = ppSelectionShapes Then
@@ -143,7 +145,12 @@ End Sub
 ' Wakudoriで撮ってpathに保存する. 終了コードを返す(Wakudori.exeを動かせなければ-1)
 Private Function Capture(ByVal regionName As String, ByVal path As String, ByVal selfWindow As LongPtr) As Long
     If Dir$(path) <> "" Then Kill path
+    ' 撮る間だけ, この窓が消えるときのアニメーションを止める. Wakudoriは消えきるまで待つので止めなくても写らないが, 待ちが短くなる
+    Dim disableIt As Long, enableIt As Long
+    disableIt = 1
+    DwmSetWindowAttribute selfWindow, 3, disableIt, 4 ' 3: DWMWA_TRANSITIONS_FORCEDISABLED
     Capture = Request(regionName, path, selfWindow)
+    DwmSetWindowAttribute selfWindow, 3, enableIt, 4
     If Capture >= 0 Then
         On Error Resume Next
         ActiveWindow.Activate ' Wakudoriが窓を隠して戻したあと, 前面に戻す

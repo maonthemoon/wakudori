@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -52,16 +53,27 @@ namespace Wakudori
                 return CommandLine.OffScreen;
             }
 
-            bool hidden = HideIfOverlapping(hideWindow, region.Bounds);
+            Bitmap before = null;
+            bool hidden;
+            try
+            {
+                hidden = HideIfOverlapping(hideWindow, region.Bounds, out before);
+            }
+            catch
+            {
+                if (before != null) before.Dispose();
+                throw;
+            }
             Bitmap bmp;
             try
             {
-                bmp = CaptureOutput.CaptureScreen(region.Bounds);
+                bmp = hidden ? CaptureWhenSettled(region.Bounds, before) : CaptureOutput.CaptureScreen(region.Bounds);
             }
             finally
             {
                 // 見せるだけで前面にはしない. 前面に戻すのは頼んだアプリが自分で行う(後ろのアプリからは前面にできないため)
                 if (hidden) ShowWindow(hideWindow, SW_SHOWNA);
+                if (before != null) before.Dispose();
             }
             using (bmp)
             {
@@ -83,27 +95,95 @@ namespace Wakudori
             return CommandLine.Ok;
         }
 
-        // 窓が見えていて範囲に重なっていれば隠し, 画面に反映されるまで待つ. 隠したらtrue.
-        // 最小化と違って動きがないので待ちが短い. 頼んだアプリはWM_COPYDATAの返事を待つ間も
-        // 送られたメッセージは処理するので, 別のプロセスの窓でもShowWindowで隠せる.
-        private static bool HideIfOverlapping(IntPtr window, Rectangle bounds)
+        // 窓が見えていて範囲に重なっていれば, 隠す前の範囲の絵(before)を撮ってから隠す. 隠したらtrue.
+        // 頼んだアプリはWM_COPYDATAの返事を待つ間も送られたメッセージは処理するので, 別のプロセスの窓でもShowWindowで隠せる.
+        private static bool HideIfOverlapping(IntPtr window, Rectangle bounds, out Bitmap before)
         {
+            before = null;
             if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window)) return false;
             NativeMethods.RECT r;
             if (!GetWindowRect(window, out r)) return false;
             if (!Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom).IntersectsWith(bounds)) return false;
+            before = CaptureOutput.CaptureScreen(bounds);
             ShowWindow(window, SW_HIDE);
-            // 合成された画面に, 隠したあとの絵が出るまで待つ
+            return true;
+        }
+
+        // 隠した窓が消えきるまでの最大の待ち. 窓が消えるときのアニメーション(フェード)は0.2秒ほど
+        private const int SettleTimeoutMs = 600;
+
+        // 隠したあと, 範囲の絵が落ち着くまで待って撮る(H30. 2026-12-13). Windowsのアニメーションが有効だと,
+        // 窓はフェードしながら消えるので, 決まった時間だけ待つと消えかけの窓が写る(会社PCで残像が出た).
+        // 画面の合成を待つごとに撮り, 続けて2回同じで, しかも隠す前の絵と違えば消えきったとみなす.
+        // 隠す前と同じ絵は, まだ消え始めていない. 範囲の中で動画などが動き続けていれば, 最大の待ちで撮る.
+        private static Bitmap CaptureWhenSettled(Rectangle bounds, Bitmap before)
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            WaitForFrame();
+            WaitForFrame();
+            Bitmap last = CaptureOutput.CaptureScreen(bounds);
             try
             {
-                DwmFlush();
-                DwmFlush();
+                while (watch.ElapsedMilliseconds < SettleTimeoutMs)
+                {
+                    WaitForFrame();
+                    Bitmap next = CaptureOutput.CaptureScreen(bounds);
+                    bool settled = SamePixels(last, next) && !SamePixels(next, before);
+                    last.Dispose();
+                    last = next;
+                    if (settled) break;
+                }
+                Bitmap result = last;
+                last = null;
+                return result;
+            }
+            finally
+            {
+                if (last != null) last.Dispose();
+            }
+        }
+
+        // 画面の合成が1回終わるまで待つ
+        private static void WaitForFrame()
+        {
+            try
+            {
+                if (DwmFlush() == 0) return;
             }
             catch (DllNotFoundException)
             {
-                Thread.Sleep(50);
             }
-            return true;
+            catch (EntryPointNotFoundException)
+            {
+            }
+            Thread.Sleep(16);
+        }
+
+        // 同じ大きさの2枚の絵の画素がすべて同じか(どちらも32bppArgb)
+        private static bool SamePixels(Bitmap a, Bitmap b)
+        {
+            if (a.Size != b.Size) return false;
+            Rectangle all = new Rectangle(Point.Empty, a.Size);
+            BitmapData da = a.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            BitmapData db = b.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int rowBytes = a.Width * 4;
+                byte[] ra = new byte[rowBytes], rb = new byte[rowBytes];
+                for (int y = 0; y < a.Height; y++)
+                {
+                    Marshal.Copy(new IntPtr(da.Scan0.ToInt64() + (long)y * da.Stride), ra, 0, rowBytes);
+                    Marshal.Copy(new IntPtr(db.Scan0.ToInt64() + (long)y * db.Stride), rb, 0, rowBytes);
+                    for (int x = 0; x < rowBytes; x++)
+                        if (ra[x] != rb[x]) return false;
+                }
+                return true;
+            }
+            finally
+            {
+                a.UnlockBits(da);
+                b.UnlockBits(db);
+            }
         }
     }
 }
