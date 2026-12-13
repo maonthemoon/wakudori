@@ -44,7 +44,7 @@ Private Declare PtrSafe Function DwmGetWindowRect Lib "dwmapi" Alias "DwmGetWind
 Private Declare PtrSafe Function DwmFlush Lib "dwmapi" () As Long
 
 Public Const APP_NAME As String = "WakudoriMacro"        ' 設定(レジストリ)と%APPDATA%のフォルダーの名前
-Public Const PANEL_TITLE As String = "Wakudori 枠から貼る" ' パネルの題. メッセージの題にも使う
+Public Const PANEL_TITLE As String = "Paste Wakudori Region" ' パネルの題. メッセージの題にも使う
 Private Const BOX_TAG As String = "WAKUDORI_BOX"         ' 貼った画像が覚える枠(左,上,幅,高さ). 画像そのものの大きさではない
 Private Const REGION_TAG As String = "WAKUDORI_REGION"   ' 貼った画像が覚える範囲の名前
 Private Const DWMWA_EXTENDED_FRAME_BOUNDS As Long = 9
@@ -77,23 +77,24 @@ Public Sub WakudoriPanelOpen()
     OpenPanel True
 End Sub
 
-' ホームタブの「枠から貼る」(customUI14.xml)から呼ばれる
+' ホームタブの「Paste Region」(customUI14.xml)から呼ばれる
 Public Sub WakudoriRibbonOpen(control As IRibbonControl)
     OpenPanel True
 End Sub
 
 ' ask: Wakudori.exeが見つからないとき, 選んでもらうか
 Private Sub OpenPanel(ByVal ask As Boolean)
-    Dim reopened As Boolean
+    Dim existed As Boolean
     If panel Is Nothing Then
         Set panel = New WakudoriPanel
     Else
-        reopened = Not panel.Visible
+        existed = True
+        If panel.Visible Then panel.SavePosition ' 出ているパネルは, 今の位置を覚えてから出し直す
     End If
     panel.LoadRegions ask
     panel.Show vbModeless
-    ' ×で閉じたパネルを出し直すと, VBAが覚えている最初の位置に戻るので, 閉じたときの位置へ動かす
-    If reopened Then panel.RestorePosition
+    ' 作ってあるパネルにShowを呼ぶと(×で閉じたものも, 出ているものも), VBAが覚えている最初の位置に戻るので, 覚えた位置へ動かす
+    If existed Then panel.RestorePosition
 End Sub
 
 ' プレゼンテーションを開いたとき(WakudoriEventsから). 設定がオンで, 窓のあるプレゼンテーションならパネルを出す
@@ -322,7 +323,7 @@ Public Sub PasteRegion(ByVal regionName As String)
     Set sld = ActiveWindow.View.Slide
     On Error GoTo 0
     If sld Is Nothing Then
-        MsgBox "スライドを開いてから(標準の表示で)押してください.", vbExclamation, PANEL_TITLE
+        MsgBox "Open a slide in Normal view first.", vbExclamation, PANEL_TITLE
         Exit Sub
     End If
 
@@ -375,7 +376,7 @@ Public Sub PasteRegion(ByVal regionName As String)
     pic.Select ' 選んだまま同じボタンをもう一度押すと, 同じ枠で撮り直す
     Exit Sub
 Failed:
-    MsgBox "貼れませんでした: " & Err.Description, vbExclamation, PANEL_TITLE
+    MsgBox "Could not paste: " & Err.Description, vbExclamation, PANEL_TITLE
 End Sub
 
 ' 置き換える図形. 選んでいる図形が1つならそれ. 何も選んでいなければ, 今のスライドでその範囲を前に貼った画像.
@@ -388,11 +389,11 @@ Private Function PlaceShape(ByVal sld As Slide, ByVal regionName As String, ByRe
     If Not sel Is Nothing Then
         If sel.Type = ppSelectionShapes Or sel.Type = ppSelectionText Then
             If sel.HasChildShapeRange Then
-                message = "グループの中の図形には貼れません. グループ全体を選ぶか, グループを解除してから押してください."
+                message = "Cannot paste into a shape inside a group. Select the whole group, or ungroup it first."
                 Exit Function
             End If
             If sel.ShapeRange.Count > 1 Then
-                message = "貼る場所の図形を1つだけ選んでから押してください."
+                message = "Select only one shape to paste into."
                 Exit Function
             End If
             Set PlaceShape = sel.ShapeRange(1) ' 文字の編集中なら, その文字が入っている図形
@@ -547,12 +548,12 @@ Public Function ExePath(ByVal ask As Boolean) As String
         Exit Function
     End If
     If Not ask Then Exit Function
-    MsgBox "Wakudori.exeが見つかりません. 次の画面で, Wakudoriを展開したフォルダーのbin\Wakudori.exeを選んでください.", vbInformation, PANEL_TITLE
+    MsgBox "Wakudori.exe was not found. On the next screen, choose bin\Wakudori.exe in the folder where you extracted Wakudori.", vbInformation, PANEL_TITLE
     With Application.FileDialog(msoFileDialogFilePicker)
-        .Title = "Wakudori.exeを選ぶ"
+        .Title = "Choose Wakudori.exe"
         .AllowMultiSelect = False
         .Filters.Clear
-        .Filters.Add "プログラム", "*.exe"
+        .Filters.Add "Programs", "*.exe"
         If .Show = -1 Then
             p = .SelectedItems(1)
             SaveSetting APP_NAME, "Settings", "Exe", p
@@ -577,10 +578,10 @@ End Function
 
 Private Function ErrorText(ByVal code As Long, ByVal regionName As String) As String
     Select Case code
-        Case -1: ErrorText = "Wakudori.exeを動かせません. Wakudoriを起動してから, もう一度押してください."
-        Case 2: ErrorText = "「" & regionName & "」という名前の範囲がWakudoriにありません. Wakudoriの選択画面で範囲に名前を付けて保存(Ctrl+S)するか, パネルのこのボタンを×で外してください."
-        Case 3: ErrorText = "範囲「" & regionName & "」は今の画面の外にあります(モニターの構成が変わったなど). Wakudoriの選択画面で範囲を合わせ直してください."
-        Case Else: ErrorText = "撮れませんでした(Wakudoriの終了コード " & code & ")."
+        Case -1: ErrorText = "Could not start Wakudori.exe. Start Wakudori and try again."
+        Case 2: ErrorText = "Wakudori has no region named """ & regionName & """. Save a region with this name (Ctrl+S) in Wakudori's selection screen, or remove this button with ×."
+        Case 3: ErrorText = "Region """ & regionName & """ is outside the current screen (the monitor layout may have changed). Adjust the region again in Wakudori's selection screen."
+        Case Else: ErrorText = "Could not capture (Wakudori exit code " & code & ")."
     End Select
 End Function
 

@@ -1,4 +1,4 @@
-# ppam(またはpptm)に, ホームタブの「枠から貼る」ボタン(customUI14.xml)を入れる.
+# ppam(またはpptm)に, ホームタブの「Paste Region」ボタン(customUI14.xml)を入れる.
 # 使い方: powershell -ExecutionPolicy Bypass -File add_ribbon.ps1 <ppamかpptmのファイル>
 # PowerPointで開いている(アドインとして読み込んでいる)ファイルは書き換えられないので, 先にPowerPointを閉じる.
 # 元のファイルは<名前>.bakとして残す. 何度実行しても, ボタンは1つだけ入る. Windowsに最初から入っているPowerShell 5.1で動く.

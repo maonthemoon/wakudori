@@ -3,10 +3,10 @@
     <tabs>
       <tab idMso="TabHome">
         <group id="WakudoriGroup" label="Wakudori">
-          <button id="WakudoriPanelButton" label="枠から貼る" size="large"
+          <button id="WakudoriPanelButton" label="Paste Region" size="large"
                   imageMso="ScreenClipping" onAction="WakudoriRibbonOpen"
-                  screentip="枠から貼る"
-                  supertip="Wakudoriに保存した範囲を撮って, 選んだ図形の場所に貼るパネルを出す."/>
+                  screentip="Paste Wakudori Region"
+                  supertip="Wakudoriに保存した範囲を撮って, 選んだ図形の場所に, 縦横の比を保って貼るパネルを出します.&#10;&#10;貼った画像を選んで押すと, 同じ枠で撮り直します.&#10;&#10;何も選ばずに押すと, 前に貼った場所かスライドの真ん中に貼ります."/>
         </group>
       </tab>
     </tabs>

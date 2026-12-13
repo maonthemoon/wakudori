@@ -26,7 +26,7 @@ Private Sub UserForm_Initialize()
     Set buttons = New Collection
 
     y = PAD
-    AddHeading "枠を追加", y
+    AddHeading "Add a region", y
     y = y + 18
     Set frame = AddFrame(y, 34)
     Set regionBox = Me.Controls.Add("Forms.ComboBox.1", "RegionBox")
@@ -36,12 +36,12 @@ Private Sub UserForm_Initialize()
     regionBox.Move PAD + 6, y + 6, INNER - 12 - 56 - 6, 22
     Set addBtn = New WakudoriButton
     addBtn.Create Me, "add", 10, True, RGB(255, 255, 255), RGB(255, 255, 255), RGB(217, 119, 87), RGB(196, 98, 68), RGB(170, 82, 56), -1
-    addBtn.Caption = "追加"
-    addBtn.Tip = "選んだ範囲の貼るボタンを, 下に足す"
+    addBtn.Caption = "Add"
+    addBtn.Tip = "Add a paste button for the selected region"
     addBtn.Place PAD + INNER - 6 - 56, y + 6, 56, 22
 
     y = y + 34 + 12
-    AddHeading "貼るボタン", y
+    AddHeading "Paste buttons", y
     listTop = y + 18
     Set listFrame = AddFrame(listTop, ROW_H + 12)
     Set emptyNote = Me.Controls.Add("Forms.Label.1", "EmptyNote")
@@ -50,14 +50,14 @@ Private Sub UserForm_Initialize()
     emptyNote.Font.Size = 9
     emptyNote.ForeColor = RGB(94, 93, 89)
     emptyNote.WordWrap = True
-    emptyNote.Caption = "上で範囲を選んで「追加」を押すと, ここに貼るボタンが並びます. 押すと, 選んだ図形の場所に撮って貼ります."
+    emptyNote.Caption = "Pick a region above and click Add. Then select a shape and click the region's button to capture and paste it."
 
     Set autoShowBox = Me.Controls.Add("Forms.CheckBox.1", "AutoShowBox")
     autoShowBox.BackStyle = fmBackStyleTransparent
     autoShowBox.Font.Name = "Yu Gothic UI"
     autoShowBox.Font.Size = 9
     autoShowBox.ForeColor = RGB(61, 61, 58)
-    autoShowBox.Caption = "プレゼンテーションを開いたら, このパネルを出す"
+    autoShowBox.Caption = "Show this panel when a presentation opens"
     loading = True
     autoShowBox.Value = AutoShow()
     loading = False
@@ -116,7 +116,7 @@ Private Sub RebuildList()
             y = listTop + 6 + (i - 1) * ROW_H
             x = PAD + 6
             buttons((i - 1) * 4 + 1).Caption = names(i)
-            buttons((i - 1) * 4 + 1).Tip = "「" & names(i) & "」を撮って, 選んだ図形の場所に貼る"
+            buttons((i - 1) * 4 + 1).Tip = "Capture """ & names(i) & """ and paste it into the selected shape"
             buttons((i - 1) * 4 + 1).Place x, y + 1, nameW, ROW_H - 4
             buttons((i - 1) * 4 + 2).Enabled = i > 1
             buttons((i - 1) * 4 + 2).Place x + nameW + 6, y + 1, ICON_W, ROW_H - 4
@@ -152,17 +152,17 @@ Private Sub AddRow(ByVal i As Long)
     Set b = New WakudoriButton
     b.Create Me, "u" & i, 9, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
     b.Caption = "▲"
-    b.Tip = "上へ"
+    b.Tip = "Move up"
     buttons.Add b
     Set b = New WakudoriButton
     b.Create Me, "d" & i, 9, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
     b.Caption = "▼"
-    b.Tip = "下へ"
+    b.Tip = "Move down"
     buttons.Add b
     Set b = New WakudoriButton
     b.Create Me, "x" & i, 10, False, RGB(94, 93, 89), RGB(196, 43, 28), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
     b.Caption = "×"
-    b.Tip = "このボタンを外す"
+    b.Tip = "Remove this button"
     buttons.Add b
 End Sub
 
@@ -171,7 +171,7 @@ Public Sub ButtonClicked(ByVal key As String)
     Dim i As Long
     If key = "add" Then
         If regionBox.ListIndex < 0 Then
-            MsgBox "範囲を選んでから「追加」を押してください. 範囲は, Wakudoriの選択画面で名前を付けて保存(Ctrl+S)すると選べます.", vbInformation, PANEL_TITLE
+            MsgBox "Pick a region first, then click Add. To make a region, save it with a name (Ctrl+S) in Wakudori's selection screen.", vbInformation, PANEL_TITLE
             Exit Sub
         End If
         AddButton regionBox.Text
