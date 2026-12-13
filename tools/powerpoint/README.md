@@ -15,24 +15,35 @@ Wakudoriに保存した範囲を撮って, PowerPointの選んだ図形の場所
 | `WakudoriButton.cls` | パネルの平らなボタン. 取り込み用 |
 | `WakudoriPanel.txt` | パネル(ユーザーフォーム)のコード. メモ帳で開いて貼る |
 | `customUI14.xml`, `add_ribbon.ps1` | ホームタブのボタンの定義と, それをアドインに入れるスクリプト(PowerShell) |
+| `build.cmd`, `build.ps1` | 上のファイルからアドインを作り, PowerPointに登録するスクリプト |
 
 ## 入れ方
 
-1. このフォルダーのファイルを, Windowsの好きな場所に置きます.
-2. PowerPointで新しいプレゼンテーションを開き, `Alt+F11`でVBAの画面を開きます.
-3. 「挿入」→「ユーザーフォーム」を選びます. 左下のプロパティの「(オブジェクト名)」を`WakudoriPanel`に変えます. フォームには何も置きません.
-4. できたフォームを右クリック→「コードの表示」を選び, 中身を消して, `WakudoriPanel.txt`(メモ帳で開いて`Ctrl+A`, `Ctrl+C`)を貼ります.
-5. 「ファイル」→「ファイルのインポート」で, `WakudoriMain.bas`, `WakudoriEvents.cls`, `WakudoriButton.cls`を1つずつ読み込みます.
-6. 「デバッグ」→「VBAProjectのコンパイル」を選び, エラーが出ないことを確かめます.
-7. PowerPointに戻り, 「名前を付けて保存」で, まず`WakudoriMacro.pptm`(PowerPoint マクロ有効プレゼンテーション)として保存します. アドインからはコードを見られないので, 直すときはこのファイルを使います.
-8. 同じものを「PowerPoint アドイン(*.ppam)」の形式で`WakudoriMacro.ppam`として保存し, PowerPointを閉じます. 保存先は, 最初に出るアドインのフォルダー(`%APPDATA%\Microsoft\AddIns`)のままでかまいません.
-9. ホームタブのボタンを入れます. PowerShellで次を実行します(1つ目のパスは, このフォルダーの場所に直す).
+1. このフォルダーのファイルを, Windowsの好きな場所に置きます. 作ったアドインはこのフォルダーの`out`に置かれ, PowerPointはそこから読み込むので, 後で消したり動かしたりしない場所にします.
+2. PowerPointを閉じ, `build.cmd`をダブルクリックします. アドインを作り(`out\WakudoriMacro.ppam`), PowerPointに登録するまで済みます. コードを見たり直したりするための`out\WakudoriMacro.pptm`もできます.
+3. PowerPointを開きます. マクロを有効にするか聞かれたら有効にします. ホームタブの右端に「Paste Region」が出ます.
+
+`build.cmd`は, スクリプトからVBAのコードを入れるため, 「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」を作業の間だけオンにし, 終わったら元に戻します. Microsoft Store版のOfficeではスクリプトからこの設定を変えられないので, 「VBAのプロジェクトに触れませんでした」と出たら, PowerPointの「ファイル」→「オプション」→「トラスト センター」→「トラスト センターの設定」→「マクロの設定」で, この設定にチェックを入れてから, もう一度実行します. 前に同じ名前(`WakudoriMacro`)のアドインを登録していたら, 登録から外してから新しいものを登録します.
+
+### 手で入れる
+
+`build.cmd`が使えないときは, 次の手順で入れます.
+
+1. PowerPointで新しいプレゼンテーションを開き, `Alt+F11`でVBAの画面を開きます.
+2. 「挿入」→「ユーザーフォーム」を選びます. 左下のプロパティの「(オブジェクト名)」を`WakudoriPanel`に変えます. フォームには何も置きません.
+3. できたフォームを右クリック→「コードの表示」を選び, 中身を消して, `WakudoriPanel.txt`(メモ帳で開いて`Ctrl+A`, `Ctrl+C`)を貼ります.
+4. 「ファイル」→「ファイルのインポート」で, `WakudoriMain.bas`, `WakudoriEvents.cls`, `WakudoriButton.cls`を1つずつ読み込みます.
+5. 「デバッグ」→「VBAProjectのコンパイル」を選び, エラーが出ないことを確かめます.
+6. PowerPointに戻り, 「名前を付けて保存」で, まず`WakudoriMacro.pptm`(PowerPoint マクロ有効プレゼンテーション)として保存します. アドインからはコードを見られないので, 直すときはこのファイルを使います.
+7. 同じものを「PowerPoint アドイン(*.ppam)」の形式で`WakudoriMacro.ppam`として保存し, PowerPointを閉じます. 保存先は, 最初に出るアドインのフォルダー(`%APPDATA%\Microsoft\AddIns`)のままでかまいません.
+8. ホームタブのボタンを入れます. PowerShellで次を実行します(1つ目のパスは, このフォルダーの場所に直す).
    ```powershell
    powershell -ExecutionPolicy Bypass -File "C:\どこか\add_ribbon.ps1" "$env:APPDATA\Microsoft\AddIns\WakudoriMacro.ppam"
    ```
-10. PowerPointを開き, 「ファイル」→「オプション」→「アドイン」の下の「管理」で「PowerPoint アドイン」を選んで「設定」を押し, 「新規追加」で`WakudoriMacro.ppam`を選びます. マクロを有効にするか聞かれたら有効にします. ホームタブの右端に「Paste Region」が出ます.
+   Microsoft Store版のOfficeは, `%APPDATA%`への保存を別の場所へ移すので, このパスにファイルが見つかりません. その場合は, 7でこのフォルダーなど`%APPDATA%`の外に保存し, そのパスを指定します.
+9. PowerPointを開き, 「ファイル」→「オプション」→「アドイン」の下の「管理」で「PowerPoint アドイン」を選んで「設定」を押し, 「新規追加」で`WakudoriMacro.ppam`を選びます. マクロを有効にするか聞かれたら有効にします. ホームタブの右端に「Paste Region」が出ます.
 
-ボタンを入れずに使うときは, 7の`.pptm`のまま, 「表示」→「マクロ」から`WakudoriPanelOpen`を実行するとパネルが出ます.
+ボタンを入れずに使うときは, 6の`.pptm`のまま, 「表示」→「マクロ」から`WakudoriPanelOpen`を実行するとパネルが出ます.
 
 ## 使い方
 
@@ -56,4 +67,6 @@ Wakudoriに保存した範囲を撮って, PowerPointの選んだ図形の場所
 | `%APPDATA%\WakudoriMacro\boxes.txt` | 範囲ごとの前回の場所 |
 | レジストリ`HKCU\Software\VB and VBA Program Settings\WakudoriMacro` | `Wakudori.exe`の場所, パネルの位置, 開いたらパネルを出すか |
 
-`Wakudori.exe`の場所は, 動いているWakudoriから調べます. Wakudoriが動いておらず, 覚えた場所にもなければ, 選ぶ画面が出ます.
+Microsoft Store版のOfficeでは, `%APPDATA%`とレジストリへの保存が別の場所(`%LOCALAPPDATA%\Packages\Microsoft.Office.Desktop_8wekyb3d8bbwe`の下など)に移されます. アドインからは上の場所に見えます.
+
+`Wakudori.exe`の場所は, 動いているWakudoriから調べます. Wakudoriが動いておらず, 覚えた場所にもなければ, パネルを出したときや範囲のボタンを押したときに選ぶ画面が出ます.

@@ -114,13 +114,21 @@ End Sub
 ' パネルの窓は作ったときのPowerPointの窓に属し, その窓が閉じると一緒に消される. 消えたパネルを出そうとするとPowerPointが
 ' 止まるので, 閉じる前に片付け, 次に窓がアクティブになったら作り直す(ReshowPanel)
 Public Sub ClosePanelFor(ByVal pres As Presentation)
+    Dim activeName As String
     On Error Resume Next
     If pres.Windows.Count = 0 Then Exit Sub
     If panel Is Nothing Then Exit Sub
+    activeName = ActiveWindow.Presentation.FullName
     panelWasShown = panel.Visible
     panel.SavePosition
     Unload panel
     Set panel = Nothing
+    ' 閉じるのが前面の窓でなければ(プログラムから閉じたとき), 残った窓がアクティブになったときのイベントが来ないので,
+    ' すぐ出し直す. 作り直したパネルは前面の窓に属するので, 閉じる窓と一緒には消されない
+    If panelWasShown And activeName <> "" And activeName <> pres.FullName Then
+        panelWasShown = False
+        OpenPanel False
+    End If
 End Sub
 
 ' 窓がアクティブになったとき, 選んでいるものが変わったとき(WakudoriEventsから). 閉じる前に出ていたパネルを出し直す
@@ -430,7 +438,16 @@ End Sub
 ' Wakudoriに窓を渡して隠してもらう(消えきるまで待つ)より速い. クロークできなかった窓だけWakudoriに渡す
 Private Function Capture(ByVal regionName As String, ByVal path As String) As Long
     Dim pp As LongPtr, pn As LongPtr, hideWindow As LongPtr, ppCloaked As Boolean, pnCloaked As Boolean
-    Dim e As Long, d As String
+    Dim e As Long, d As String, exe As String
+    ' Wakudoriが動いていなければ, Wakudori.exeの場所を先に決める. 見つからないときに出す選ぶ画面は,
+    ' PowerPointの窓を消した後に出すと画面に見えないため
+    If RequestWindow() = 0 Then
+        exe = ExePath(True)
+        If exe = "" Then
+            Capture = -1
+            Exit Function
+        End If
+    End If
     If FileExists(path) Then Kill path
     pp = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) ' 押した直後はパネルが前面にあるので, 持ち主のPowerPointの窓までたどる
     pn = PanelWindow()
@@ -447,7 +464,10 @@ Private Function Capture(ByVal regionName As String, ByVal path As String) As Lo
         DwmFlush
     End If
     Capture = Request(regionName, path, hideWindow)
-    If Capture < 0 Then Capture = Launch(regionName, path)
+    If Capture < 0 Then
+        If exe = "" Then exe = ExePath(False) ' 動いていたWakudoriが返事をしなかったとき. 窓を消しているので選ぶ画面は出さない
+        Capture = Launch(exe, regionName, path)
+    End If
     RestoreWindows pp, ppCloaked, pn, pnCloaked, hideWindow
     Exit Function
 Failed:
@@ -519,9 +539,7 @@ Private Function RequestWindow() As LongPtr
 End Function
 
 ' Wakudoriが起動していないとき: Wakudori.exeを起動して撮る(撮るたびに起動するので遅い)
-Private Function Launch(ByVal regionName As String, ByVal path As String) As Long
-    Dim exe As String
-    exe = ExePath(True)
+Private Function Launch(ByVal exe As String, ByVal regionName As String, ByVal path As String) As Long
     If exe = "" Then
         Launch = -1
         Exit Function
