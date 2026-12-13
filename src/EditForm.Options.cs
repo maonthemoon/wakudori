@@ -16,21 +16,30 @@ namespace Wakudori
         {
             EditPart target = OptionsTargetsSelection(kind) ? doc.Selected : null;
             List<OptionRow> rows = new List<OptionRow>();
-            if (kind == EditPartKind.Text) rows.Add(new OptionRow("サイズ", SizeChoices(target)));
+            ToolStripDropDown[] popupRef = new ToolStripDropDown[1];
+            if (kind == EditPartKind.Text) rows.Add(new OptionRow("サイズ", SizeChoices(target, popupRef)));
             else
             {
                 rows.Add(new OptionRow("太さ", WidthChoices(kind, target)));
                 if (IsShapeTool(kind)) rows.Add(new OptionRow("塗り", FillChoices(target)));
             }
-            ShowOptionRows(anchor, rows);
+            popupRef[0] = ShowOptionRows(anchor, rows);
+            // 文字のサイズの入力欄は, 開いたらすぐ打てるようにする
+            foreach (ToolStripItem item in popupRef[0].Items)
+            {
+                ToolStripControlHost host = item as ToolStripControlHost;
+                if (host == null) continue;
+                host.Control.Focus();
+                ((NumericUpDown)host.Control).Select(0, host.Control.Text.Length);
+            }
         }
 
         // 太さは今の色の, その太さの短い横線で見せる(H32. モックのB)
-        private List<OptionButton> WidthChoices(EditPartKind kind, EditPart target)
+        private List<ToolStripItem> WidthChoices(EditPartKind kind, EditPart target)
         {
             float current = target != null ? target.StrokeWidth : doc.Defaults.StrokeWidthOf(kind);
             Color color = target != null ? (target.Color.IsEmpty ? Theme.Text : target.Color) : doc.Defaults.Color;
-            List<OptionButton> choices = new List<OptionButton>();
+            List<ToolStripItem> choices = new List<ToolStripItem>();
             foreach (int option in doc.Defaults.StrokeWidths)
             {
                 int width = option;
@@ -77,10 +86,10 @@ namespace Wakudori
             }
         }
 
-        private List<OptionButton> FillChoices(EditPart target)
+        private List<ToolStripItem> FillChoices(EditPart target)
         {
             Color current = target != null ? target.FillColor : doc.Defaults.FillColor;
-            List<OptionButton> choices = new List<OptionButton>();
+            List<ToolStripItem> choices = new List<ToolStripItem>();
             choices.Add(FillOption("なし", Color.Empty, current));
             for (int i = 0; i < EditDefaults.Colors.Count; i++)
                 choices.Add(FillOption(ColorNames[i], EditDefaults.Colors[i], current));
@@ -104,23 +113,63 @@ namespace Wakudori
                 }, delegate { doc.SetFillColor(color); Redraw(); });
         }
 
-        private List<OptionButton> SizeChoices(EditPart target)
+        // 文字のサイズは数字の入力欄と, 2ずつ上げ下げする▲▼(H32. モックのC). ▲▼はすぐ当て, 打った数字はEnterで当てる
+        private List<ToolStripItem> SizeChoices(EditPart target, ToolStripDropDown[] popupRef)
         {
             float current = target != null ? target.FontSize : doc.Defaults.FontSize;
-            List<OptionButton> choices = new List<OptionButton>();
-            foreach (int option in doc.Defaults.FontSizes)
+            FontSizeBox box = new FontSizeBox(Theme.Body(S(12)))
             {
-                int size = option;
-                string label = size.ToString();
-                choices.Add(new OptionButton(new Size(S(40), S(28)), "サイズ " + label, size == current,
-                    delegate(Graphics g, Rectangle r)
-                    {
-                        using (Font font = Theme.Body(S(12)))
-                            TextRenderer.DrawText(g, label, font, r, Theme.Text,
-                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                    }, delegate { SetTextSize(size); }));
+                Width = S(72),
+                Value = Math.Max(EditDefaults.MinFontSize, Math.Min(EditDefaults.MaxFontSize, (decimal)Math.Round(current)))
+            };
+            box.ValueChanged += delegate { SetTextSize((float)box.Value); };
+            box.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape) return;
+                e.SuppressKeyPress = true;
+                if (e.KeyCode == Keys.Enter)
+                {
+                    decimal confirm = box.Value; // 打った数字を確かめさせる(範囲の外なら元の数に戻る)
+                }
+                if (popupRef[0] != null) popupRef[0].Close();
+            };
+            ToolStripControlHost host = new ToolStripControlHost(box)
+            {
+                AutoSize = false,
+                Margin = new Padding(0, S(2), 0, S(2)),
+                Size = new Size(box.Width, Math.Max(box.Height, S(28)))
+            };
+            return new List<ToolStripItem> { host };
+        }
+
+        // 範囲の外や数字でない入力は, 決めずに元の数に戻す(NumericUpDownは範囲の外を端に寄せるため)
+        private sealed class FontSizeBox : NumericUpDown
+        {
+            private readonly Font font;
+
+            public FontSizeBox(Font font)
+            {
+                this.font = font;
+                Font = font;
+                Minimum = EditDefaults.MinFontSize;
+                Maximum = EditDefaults.MaxFontSize;
+                Increment = 2;
+                DecimalPlaces = 0;
+                BorderStyle = BorderStyle.FixedSingle;
             }
-            return choices;
+
+            protected override void ValidateEditText()
+            {
+                float size;
+                if (EditDefaults.TryParseFontSize(Text, out size)) base.ValidateEditText();
+                else UpdateEditText();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                base.Dispose(disposing);
+                if (disposing) font.Dispose();
+            }
         }
 
         // 選んだ文字があればその大きさを変え(囲む四角も測り直す), なければ次に置く文字の大きさを変える
@@ -140,9 +189,9 @@ namespace Wakudori
         private sealed class OptionRow
         {
             public readonly string Label;
-            public readonly List<OptionButton> Items;
+            public readonly List<ToolStripItem> Items;
 
-            public OptionRow(string label, List<OptionButton> items)
+            public OptionRow(string label, List<ToolStripItem> items)
             {
                 Label = label;
                 Items = items;
@@ -150,7 +199,7 @@ namespace Wakudori
         }
 
         // 行ごとに見出しと選択肢を並べる(太さと塗りなど)
-        private void ShowOptionRows(BarButton anchor, List<OptionRow> rows)
+        private ToolStripDropDown ShowOptionRows(BarButton anchor, List<OptionRow> rows)
         {
             if (optionsPopup != null) optionsPopup.Dispose();
             int padding = S(6), labelWidth = S(36), width = 0, height = 0;
@@ -158,7 +207,7 @@ namespace Wakudori
             foreach (OptionRow row in rows)
             {
                 int w = 0, h = 0;
-                foreach (OptionButton item in row.Items)
+                foreach (ToolStripItem item in row.Items)
                 {
                     w += item.Width;
                     h = Math.Max(h, item.Height);
@@ -184,9 +233,9 @@ namespace Wakudori
             {
                 popup.Items.Add(new OptionLabel(rows[i].Label, new Size(labelWidth, rowHeights[i]), S(11)));
                 ToolStripItem last = null;
-                foreach (OptionButton choice in rows[i].Items)
+                foreach (ToolStripItem choice in rows[i].Items)
                 {
-                    choice.Click += delegate { popup.Close(ToolStripDropDownCloseReason.ItemClicked); };
+                    if (choice is OptionButton) choice.Click += delegate { popup.Close(ToolStripDropDownCloseReason.ItemClicked); };
                     popup.Items.Add(choice);
                     last = choice;
                 }
@@ -195,6 +244,7 @@ namespace Wakudori
             using (GraphicsPath path = Theme.RoundedRect(new Rectangle(Point.Empty, size), S(8)))
                 popup.Region = new Region(path);
             popup.Show(anchor, new Point(0, anchor.Height), ToolStripDropDownDirection.BelowRight);
+            return popup;
         }
 
         // 行の見出し(押せない)

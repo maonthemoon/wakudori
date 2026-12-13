@@ -239,6 +239,18 @@ internal static class Program
         Check(shapes.Dirty && shapes.Undo() && shapes.Parts.Count == 4, "one undo restores everything erased in the drag");
     }
 
+    // 文字のサイズの入力欄(H32): 6〜200の整数だけ
+    private static void FontSizeInput()
+    {
+        float size;
+        Check(EditDefaults.TryParseFontSize("40", out size) && size == 40 && EditDefaults.TryParseFontSize(" 6 ", out size) && size == 6 &&
+            EditDefaults.TryParseFontSize("200", out size) && size == 200, "font size accepts integers from 6 to 200");
+        Check(!EditDefaults.TryParseFontSize("5", out size) && !EditDefaults.TryParseFontSize("201", out size) &&
+            !EditDefaults.TryParseFontSize("abc", out size) && !EditDefaults.TryParseFontSize("24.5", out size) &&
+            !EditDefaults.TryParseFontSize("-10", out size) && !EditDefaults.TryParseFontSize("", out size) &&
+            !EditDefaults.TryParseFontSize(null, out size), "font size rejects out of range, decimals, signs and text");
+    }
+
     // 太さは道具ごとに覚える(H32)
     private static void WidthsPerTool()
     {
@@ -445,6 +457,7 @@ internal static class Program
         StylesAndText();
         FillDoesNotStick();
         WidthsPerTool();
+        FontSizeInput();
         Eraser();
         ViewAndWindow();
         ClickDoesNotChangeHistory();

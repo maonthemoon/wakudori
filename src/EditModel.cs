@@ -46,6 +46,22 @@ namespace Wakudori
             FontSize = FontSizes[2];
         }
 
+        // 文字のサイズの入力欄で受け付ける範囲(画像のピクセル. H32)
+        public const int MinFontSize = 6;
+        public const int MaxFontSize = 200;
+
+        // 入力欄の文字を文字のサイズにする. 整数で範囲の中のときだけtrue(範囲の外や数字でなければ, 入力欄は元の数に戻す)
+        public static bool TryParseFontSize(string text, out float size)
+        {
+            size = 0;
+            int n;
+            if (!int.TryParse((text ?? string.Empty).Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out n)) return false;
+            if (n < MinFontSize || n > MaxFontSize) return false;
+            size = n;
+            return true;
+        }
+
         public static EditDefaults Scaled(float scale)
         {
             return new EditDefaults(scale);

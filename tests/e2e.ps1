@@ -440,6 +440,26 @@ function Test-ClayNear([int]$x, [int]$y) {
     }
 }
 
+# 画面の四角の中で, 既定の色(クレイ)の画素がある行の数(文字の高さを見る)
+function Get-ClayRows([int]$x, [int]$y, [int]$w, [int]$h) {
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+        $rows = 0
+        for ($j = 0; $j -lt $h; $j++) {
+            for ($i = 0; $i -lt $w; $i++) {
+                $c = $bmp.GetPixel($i, $j)
+                if ([Math]::Abs($c.R - 217) -le 40 -and [Math]::Abs($c.G - 119) -le 40 -and [Math]::Abs($c.B - 87) -le 40) { $rows++; break }
+            }
+        }
+        return $rows
+    } finally {
+        $g.Dispose()
+        $bmp.Dispose()
+    }
+}
+
 # 編集の窓の赤(D62F2F)に近いか
 function Test-Red($c) { $c.R -ge 180 -and $c.G -le 90 -and $c.B -le 90 }
 
@@ -563,6 +583,14 @@ try {
         $textButtonX = $bounds.Left + 12 + 6 + 8 * 30 + 14
         $textButtonY = $bounds.Top + 12 + 22
         [E2E]::Click($textButtonX, $textButtonY)
+        # 文字の道具をもう一度押すとサイズの入力欄が出る(H32). 60を打ってEnterで決める.
+        [E2E]::Click($textButtonX, $textButtonY)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "1c-text-size"
+        [E2E]::Press([byte]0x36)
+        [E2E]::Press([byte]0x30)
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 200
         [E2E]::Click($x, $y)
         [E2E]::Press($VK.A)
         [E2E]::Press($VK.B)
@@ -570,6 +598,10 @@ try {
         Start-Sleep -Milliseconds 300
         Save-Screen "1c-typing"
         [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 300
+        # 24のままなら「abc」の高さは十数px, 60なら20px以上になる(表示は縮めている)
+        $textHeight = Get-ClayRows ($x - 5) ($y - 5) 140 70
+        Check "1c サイズの入力欄に打った60で, 文字が大きくなる(高さ$textHeight px)" ($textHeight -ge 20)
         Check "1c 文字を打ってEnterで確定しても編集の窓は開いたまま" (-not (Wait-Until {
             -not (Test-Edit -Foreground) -or (Test-Notice)
         } 500)) -Required
