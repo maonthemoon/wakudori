@@ -49,15 +49,15 @@ Private Sub UserForm_Initialize()
     emptyNote.Font.Name = "Yu Gothic UI"
     emptyNote.Font.Size = 9
     emptyNote.ForeColor = RGB(94, 93, 89)
-    emptyNote.WordWrap = True
-    emptyNote.Caption = "Pick a region above and click Add. Then select a shape and click the region's button to capture and paste it."
+    emptyNote.WordWrap = False
+    emptyNote.Caption = "No buttons yet. Add a region above."
 
     Set autoShowBox = Me.Controls.Add("Forms.CheckBox.1", "AutoShowBox")
     autoShowBox.BackStyle = fmBackStyleTransparent
     autoShowBox.Font.Name = "Yu Gothic UI"
     autoShowBox.Font.Size = 9
     autoShowBox.ForeColor = RGB(61, 61, 58)
-    autoShowBox.Caption = "Show this panel when a presentation opens"
+    autoShowBox.Caption = "Show on open"
     loading = True
     autoShowBox.Value = AutoShow()
     loading = False
@@ -131,8 +131,8 @@ Private Sub RebuildList()
         End If
     Next
     If rowCount = 0 Then
-        listFrame.Height = 46
-        emptyNote.Move PAD + 8, listTop + 6, INNER - 16, 36
+        listFrame.Height = ROW_H + 12 ' ボタンが1行のときと同じ高さ. 説明は1行
+        emptyNote.Move PAD + 8, listTop + 11, INNER - 16, 16
         emptyNote.Visible = True
     Else
         listFrame.Height = rowCount * ROW_H + 12
