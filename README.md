@@ -197,9 +197,7 @@ dotnet run --project tests/WatchTests
 
 ### 画像の作り直し
 
-- アイコン: [`tools/make_icon.py`](tools/make_icon.py)で`app.ico`を作ります. トレイのアイコン([`src/Theme.cs`](src/Theme.cs)の`CreateAppIconHandle`)も同じ絵に直します.
-- READMEの動く画像: [`tools/make-demo.py`](tools/make-demo.py)で, 紹介のページのデモを`docs/images/`に書き出します.
-- `docs/`のHTMLは, 別に置いた元のファイルから[`tools/build-manual.sh`](tools/build-manual.sh)で作ります(元のファイルはこのリポジトリに入っていません).
+`app.ico`, `docs/`のHTML, `docs/images/`の動く画像は, このリポジトリに入れていない元のファイルと道具から作っています. アイコンを変えるときは, `app.ico`とトレイのアイコン([`src/Theme.cs`](src/Theme.cs)の`CreateAppIconHandle`)を同じ絵にそろえます.
 
 ## ライセンス
 

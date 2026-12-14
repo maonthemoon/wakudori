@@ -139,7 +139,7 @@ namespace Wakudori
         }
 
         // アプリのアイコン(案G「枠とつまみ」): クレイ色の角丸の四角に, アイボリーの細い枠と右の辺の太いつまみ.
-        // 座標は64×64の格子. exeのアイコン(app.ico)はtools/make_icon.pyで同じ絵を描いている. 変えるときは両方直す.
+        // 座標は64×64の格子. exeのアイコン(app.ico)も同じ絵(開発用の道具で作る). 変えるときは両方直す.
         // 返すハンドルは, 使い終わったらDestroyIconで消す.
         public static IntPtr CreateAppIconHandle(int size, bool watching = false)
         {
