@@ -1441,7 +1441,7 @@ code = CreateObject("WScript.Shell").Run("""C:\Tools\Wakudori\bin\Wakudori.exe""
 If code = 0 Then ActivePresentation.Slides(1).Shapes.AddPicture "C:\work\result01.png", msoFalse, msoTrue, 20, 20</code></pre>
         </div>
         <h3 id="cli-powerpoint">PowerPointの選んだ場所に貼る(アドイン)</h3>
-        <p>撮った画像を, PowerPointの選んだ図形の場所に, その大きさに収まるように貼るアドインの見本を<a href="https://github.com/maonthemoon/wakudori/tree/main/tools/powerpoint"><code>tools/powerpoint</code></a>に置いています. ホームタブの「Paste Region」でパネルを出し, 範囲ごとのボタンを押すと, 撮って貼るまで済みます. パネルとメッセージの文字は英語です. PowerPointを閉じてそのフォルダーの<code>build.cmd</code>を実行すると, アドインを作ってPowerPointに登録するまで済みます. 使い方は, そのフォルダーの<code>README.md</code>にあります.</p>
+        <p>撮った画像を, PowerPointの選んだ図形の場所に, その大きさに収まるように貼るアドインの見本を<a href="https://github.com/maonthemoon/wakudori/tree/main/tools/powerpoint"><code>tools/powerpoint</code></a>に置いています. ホームタブの「Paste Region」でパネルを出し, 範囲ごとのボタンを押すと, 撮って貼るまで済みます. パネルと注意書きの文字は英語で, 注意書きはパネルと同じ見た目の小さな窓で出ます. PowerPointを閉じてそのフォルダーの<code>build.cmd</code>を実行すると, アドインを作ってPowerPointに登録するまで済みます. 使い方は, そのフォルダーの<code>README.md</code>にあります.</p>
         <ul>
           <li>パネルの「Add a region」で, Wakudoriに保存した範囲を選んで「Add」を押すと, その範囲の貼るボタンが並びます. ▲▼で並べ替え, ×で外します.</li>
           <li>貼る場所の図形を選んでボタンを押すと, 図形が撮った画像に置き換わります. 画像は縦横の比を保って, 図形の枠に収まる最大の大きさで真ん中に置きます. 貼った画像を選んだまま押すと, 同じ枠で撮り直します.</li>

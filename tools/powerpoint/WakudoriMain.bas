@@ -42,9 +42,21 @@ Private Declare PtrSafe Function DwmSetWindowAttribute Lib "dwmapi" (ByVal hWnd 
 Private Declare PtrSafe Function DwmGetWindowRect Lib "dwmapi" Alias "DwmGetWindowAttribute" (ByVal hWnd As LongPtr, _
     ByVal attr As Long, ByRef value As RECT, ByVal size As Long) As Long
 Private Declare PtrSafe Function DwmFlush Lib "dwmapi" () As Long
+#If Win64 Then
+Private Declare PtrSafe Function GetWindowLongPtrW Lib "user32" (ByVal hWnd As LongPtr, ByVal index As Long) As LongPtr
+Private Declare PtrSafe Function SetWindowLongPtrW Lib "user32" (ByVal hWnd As LongPtr, ByVal index As Long, ByVal value As LongPtr) As LongPtr
+#Else
+Private Declare PtrSafe Function GetWindowLongPtrW Lib "user32" Alias "GetWindowLongW" (ByVal hWnd As LongPtr, ByVal index As Long) As LongPtr
+Private Declare PtrSafe Function SetWindowLongPtrW Lib "user32" Alias "SetWindowLongW" (ByVal hWnd As LongPtr, ByVal index As Long, ByVal value As LongPtr) As LongPtr
+#End If
+Private Declare PtrSafe Function SetWindowPos Lib "user32" (ByVal hWnd As LongPtr, ByVal hWndInsertAfter As LongPtr, _
+    ByVal x As Long, ByVal y As Long, ByVal cx As Long, ByVal cy As Long, ByVal flags As Long) As Long
+Private Declare PtrSafe Function ReleaseCapture Lib "user32" () As Long
+Private Declare PtrSafe Function SendMessageW Lib "user32" (ByVal hWnd As LongPtr, ByVal msg As Long, ByVal wParam As LongPtr, ByVal lParam As LongPtr) As LongPtr
 
 Public Const APP_NAME As String = "WakudoriMacro"        ' 設定(レジストリ)と%APPDATA%のフォルダーの名前
-Public Const PANEL_TITLE As String = "Paste Wakudori Region" ' パネルの題. メッセージの題にも使う
+Public Const PANEL_TITLE As String = "Paste Wakudori Region" ' パネルの題. 注意書きの帯にも出す
+Public Const MESSAGE_WINDOW As String = "Wakudori Message"    ' 注意書きの窓の名前(画面には出ない). パネルと分けて探すため
 Private Const BOX_TAG As String = "WAKUDORI_BOX"         ' 貼った画像が覚える枠(左,上,幅,高さ). 画像そのものの大きさではない
 Private Const REGION_TAG As String = "WAKUDORI_REGION"   ' 貼った画像が覚える範囲の名前
 Private Const DWMWA_EXTENDED_FRAME_BOUNDS As Long = 9
@@ -331,13 +343,13 @@ Public Sub PasteRegion(ByVal regionName As String)
     Set sld = ActiveWindow.View.Slide
     On Error GoTo 0
     If sld Is Nothing Then
-        MsgBox "Open a slide in Normal view first.", vbExclamation, PANEL_TITLE
+        Notify "Open a slide in Normal view first."
         Exit Sub
     End If
 
     Set target = PlaceShape(sld, regionName, message)
     If message <> "" Then
-        MsgBox message, vbExclamation, PANEL_TITLE
+        Notify message
         Exit Sub
     End If
     If Not target Is Nothing Then
@@ -356,7 +368,7 @@ Public Sub PasteRegion(ByVal regionName As String)
     On Error GoTo Failed
     code = Capture(regionName, path)
     If code <> 0 Then
-        MsgBox ErrorText(code, regionName), vbExclamation, PANEL_TITLE
+        Notify ErrorText(code, regionName)
         Exit Sub
     End If
 
@@ -384,7 +396,7 @@ Public Sub PasteRegion(ByVal regionName As String)
     pic.Select ' 選んだまま同じボタンをもう一度押すと, 同じ枠で撮り直す
     Exit Sub
 Failed:
-    MsgBox "Could not paste: " & Err.Description, vbExclamation, PANEL_TITLE
+    Notify "Could not paste: " & Err.Description
 End Sub
 
 ' 置き換える図形. 選んでいる図形が1つならそれ. 何も選んでいなければ, 今のスライドでその範囲を前に貼った画像.
@@ -492,12 +504,9 @@ Private Function SetCloak(ByVal hWnd As LongPtr, ByVal cloak As Boolean) As Bool
 End Function
 
 Private Function PanelWindow() As LongPtr
-    Dim cls As String, caption As String
     If panel Is Nothing Then Exit Function
     If Not panel.Visible Then Exit Function
-    cls = "ThunderDFrame" ' VBAのフォームの窓の種類
-    caption = PANEL_TITLE
-    PanelWindow = FindWindowExW(0, 0, StrPtr(cls), StrPtr(caption))
+    PanelWindow = FormWindow(PANEL_TITLE)
 End Function
 
 ' 窓が範囲に重なるか. 範囲の場所が分からなければ, 重なるものとする. 見えている枠(周りの見えない縁を含めない)で比べる
@@ -549,6 +558,45 @@ Private Function Launch(ByVal exe As String, ByVal regionName As String, ByVal p
     If Err.Number <> 0 Then Launch = -1
 End Function
 
+'' ---- パネルと注意書きの窓 ----
+
+' 注意書きを, パネルと同じ見た目の小さな窓(WakudoriMessage)で出し, OKか×で閉じるまで待つ
+Public Sub Notify(ByVal text As String)
+    Dim m As WakudoriMessage
+    Set m = New WakudoriMessage
+    m.SetText text
+    m.Show vbModal
+    Unload m
+End Sub
+
+' フォームの窓を名前(Caption)で探す. なければ0
+Public Function FormWindow(ByVal caption As String) As LongPtr
+    Dim cls As String
+    cls = "ThunderDFrame" ' VBAのフォームの窓の種類
+    FormWindow = FindWindowExW(0, 0, StrPtr(cls), StrPtr(caption))
+End Function
+
+' 題の帯と縁をWindowsに描かせない. 帯はフォームの中に描く(Windowsの帯の×は, 乗せると必ず赤くなり, パネルの色と合わないため).
+' 消せたらTrue. 消すと窓の大きさがそのまま中身の大きさになる
+Public Function RemoveCaption(ByVal hWnd As LongPtr) As Boolean
+    Const GWL_STYLE As Long = -16, GWL_EXSTYLE As Long = -20
+    Const WS_CAPTION As Long = &HC00000, WS_THICKFRAME As Long = &H40000
+    Const WS_EX_DLGMODALFRAME As Long = &H1, WS_EX_WINDOWEDGE As Long = &H100
+    Const SWP_FLAGS As Long = &H37 ' SWP_NOSIZE, NOMOVE, NOZORDER, NOACTIVATE, FRAMECHANGED
+    If hWnd = 0 Then Exit Function
+    SetWindowLongPtrW hWnd, GWL_STYLE, GetWindowLongPtrW(hWnd, GWL_STYLE) And Not (WS_CAPTION Or WS_THICKFRAME)
+    SetWindowLongPtrW hWnd, GWL_EXSTYLE, GetWindowLongPtrW(hWnd, GWL_EXSTYLE) And Not (WS_EX_DLGMODALFRAME Or WS_EX_WINDOWEDGE)
+    SetWindowPos hWnd, 0, 0, 0, 0, 0, SWP_FLAGS
+    RemoveCaption = True
+End Function
+
+' フォームの中に描いた帯を押したとき, 帯を押したのと同じように窓をドラッグで動かす
+Public Sub DragWindow(ByVal hWnd As LongPtr)
+    If hWnd = 0 Then Exit Sub
+    ReleaseCapture
+    SendMessageW hWnd, &HA1, 2, 0 ' WM_NCLBUTTONDOWN, HTCAPTION
+End Sub
+
 ' ---- Wakudori.exeの場所 ----
 
 ' 動いているWakudori, 前に覚えた場所の順に探す. askがTrueで見つからなければ, 選んでもらう
@@ -566,7 +614,7 @@ Public Function ExePath(ByVal ask As Boolean) As String
         Exit Function
     End If
     If Not ask Then Exit Function
-    MsgBox "Wakudori.exe was not found. On the next screen, choose bin\Wakudori.exe in the folder where you extracted Wakudori.", vbInformation, PANEL_TITLE
+    Notify "Wakudori.exe was not found. On the next screen, choose bin\Wakudori.exe in the folder where you extracted Wakudori."
     With Application.FileDialog(msoFileDialogFilePicker)
         .Title = "Choose Wakudori.exe"
         .AllowMultiSelect = False

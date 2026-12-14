@@ -6,6 +6,8 @@ Private Const PAD As Single = 10         ' 外側の余白
 Private Const INNER As Single = 240      ' 中身の幅
 Private Const ROW_H As Single = 24       ' 貼るボタンの1行の高さ
 Private Const ICON_W As Single = 20      ' ▲, ▼, ×の幅
+Private Const TITLE_H As Single = 24     ' 題の帯の高さ
+Private Const CLOSE_W As Single = 32     ' 帯の×の幅
 
 Private buttons As Collection            ' WakudoriButton. 1行に4つ(範囲の名前, ▲, ▼, ×). 行は消さずに隠して使い回す
 Private names As Collection              ' 今並べている範囲の名前
@@ -14,6 +16,13 @@ Private regionBox As MSForms.ComboBox
 Private listFrame As MSForms.Label
 Private emptyNote As MSForms.Label
 Private WithEvents autoShowBox As MSForms.CheckBox
+Private closeBtn As WakudoriButton
+Private WithEvents barBack As MSForms.Label  ' 題の帯の地. 押してドラッグすると窓が動く
+Private WithEvents barText As MSForms.Label  ' 題の帯の文字
+Private barLine As MSForms.Label             ' 帯の下の線
+Private WithEvents edge As MSForms.Label     ' 窓の縁(Windowsの縁を消したので自分で描く)
+Private hWnd As LongPtr
+Private ownBar As Boolean                    ' 題の帯と縁をWindowsから消せたか
 Private hovered As Object
 Private positioned As Boolean
 Private loading As Boolean
@@ -24,8 +33,11 @@ Private Sub UserForm_Initialize()
     Me.Caption = PANEL_TITLE ' WakudoriMainはこの題で窓を探す
     Me.BackColor = RGB(250, 249, 245)
     Set buttons = New Collection
+    AddTitleBar
+    hWnd = FormWindow(PANEL_TITLE)
+    ownBar = RemoveCaption(hWnd)
 
-    y = PAD
+    y = TITLE_H + PAD
     AddHeading "Add a region", y
     y = y + 18
     Set frame = AddFrame(y, 34)
@@ -63,6 +75,32 @@ Private Sub UserForm_Initialize()
     loading = False
 
     RebuildList
+End Sub
+
+' 題の帯(題, ×, 下の線)と窓の縁を作る. 位置と幅はRebuildListで合わせる
+Private Sub AddTitleBar()
+    Set edge = Me.Controls.Add("Forms.Label.1", "Edge")
+    edge.BackStyle = fmBackStyleTransparent
+    edge.BorderStyle = fmBorderStyleSingle
+    edge.BorderColor = RGB(190, 188, 178)
+    edge.SpecialEffect = fmSpecialEffectFlat
+    Set barBack = Me.Controls.Add("Forms.Label.1", "BarBack")
+    barBack.BackStyle = fmBackStyleTransparent
+    Set barText = Me.Controls.Add("Forms.Label.1", "BarText")
+    barText.BackStyle = fmBackStyleTransparent
+    barText.Font.Name = "Yu Gothic UI"
+    barText.Font.Size = 10
+    barText.ForeColor = RGB(61, 61, 58)
+    barText.WordWrap = False
+    barText.Caption = PANEL_TITLE
+    Set barLine = Me.Controls.Add("Forms.Label.1", "BarLine")
+    barLine.BackStyle = fmBackStyleOpaque
+    barLine.BackColor = RGB(232, 230, 220)
+    barLine.BorderStyle = fmBorderStyleNone
+    Set closeBtn = New WakudoriButton
+    closeBtn.Create Me, "close", 13, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(250, 249, 245), RGB(232, 230, 220), RGB(209, 207, 197), -1
+    closeBtn.Caption = "×"
+    closeBtn.Tip = "Close"
 End Sub
 
 Private Sub AddHeading(ByVal text As String, ByVal y As Single)
@@ -139,8 +177,23 @@ Private Sub RebuildList()
         emptyNote.Visible = False
     End If
     autoShowBox.Move PAD, listTop + listFrame.Height + 8, INNER, 18
-    Me.Width = INNER + PAD * 2 + (Me.Width - Me.InsideWidth)
-    Me.Height = autoShowBox.Top + autoShowBox.Height + PAD + (Me.Height - Me.InsideHeight)
+    PlaceTitleBar INNER + PAD * 2, autoShowBox.Top + autoShowBox.Height + PAD
+End Sub
+
+' 題の帯と縁を並べ, 窓の大きさを中身(幅w, 高さh)に合わせる
+Private Sub PlaceTitleBar(ByVal w As Single, ByVal h As Single)
+    edge.Move 0, 0, w, h
+    barBack.Move 1, 1, w - CLOSE_W - 2, TITLE_H - 2
+    barText.Move PAD, (TITLE_H - 15) / 2, w - CLOSE_W - PAD - 2, 15
+    barLine.Move 1, TITLE_H - 1, w - 2, 1
+    closeBtn.Place w - CLOSE_W - 1, 1, CLOSE_W, TITLE_H - 2
+    If ownBar Then
+        Me.Width = w
+        Me.Height = h
+    Else ' 消せなかったときは, Windowsの帯と縁の分を足す
+        Me.Width = w + (Me.Width - Me.InsideWidth)
+        Me.Height = h + (Me.Height - Me.InsideHeight)
+    End If
 End Sub
 
 ' 1行分(範囲の名前, ▲, ▼, ×)のボタンを作る
@@ -160,7 +213,7 @@ Private Sub AddRow(ByVal i As Long)
     b.Tip = "Move down"
     buttons.Add b
     Set b = New WakudoriButton
-    b.Create Me, "x" & i, 10, False, RGB(94, 93, 89), RGB(196, 43, 28), RGB(255, 255, 255), RGB(240, 238, 230), RGB(232, 230, 220), -1
+    b.Create Me, "x" & i, 10, False, RGB(94, 93, 89), RGB(20, 20, 19), RGB(255, 255, 255), RGB(232, 230, 220), RGB(209, 207, 197), -1
     b.Caption = "×"
     b.Tip = "Remove this button"
     buttons.Add b
@@ -169,9 +222,14 @@ End Sub
 ' WakudoriButtonが押されたときに呼ぶ
 Public Sub ButtonClicked(ByVal key As String)
     Dim i As Long
+    If key = "close" Then ' ×では消さずに隠す(並べたボタンと位置を保つ)
+        SavePosition
+        Me.Hide
+        Exit Sub
+    End If
     If key = "add" Then
         If regionBox.ListIndex < 0 Then
-            MsgBox "Pick a region first, then click Add. To make a region, save it with a name (Ctrl+S) in Wakudori's selection screen.", vbInformation, PANEL_TITLE
+            Notify "Pick a region first, then click Add. To make a region, save it with a name (Ctrl+S) in Wakudori's selection screen."
             Exit Sub
         End If
         AddButton regionBox.Text
@@ -197,9 +255,34 @@ Public Sub HoverButton(ByVal b As Object)
 End Sub
 
 Private Sub UserForm_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub Unhover()
     If hovered Is Nothing Then Exit Sub
     hovered.Normal
     Set hovered = Nothing
+End Sub
+
+Private Sub edge_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub barBack_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub barText_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+' 題の帯を押したら, Windowsの帯と同じように窓をドラッグで動かす
+Private Sub barBack_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Button = 1 Then DragWindow hWnd
+End Sub
+
+Private Sub barText_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Button = 1 Then DragWindow hWnd
 End Sub
 
 Private Sub autoShowBox_Click()
@@ -223,12 +306,17 @@ Public Sub RestorePosition()
 End Sub
 
 Private Sub UserForm_Activate()
+    If Not ownBar Then ' 作ったときに窓がまだなかったら, ここで帯を消す
+        hWnd = FormWindow(PANEL_TITLE)
+        ownBar = RemoveCaption(hWnd)
+        If ownBar Then RebuildList
+    End If
     If positioned Then Exit Sub
     positioned = True
     RestorePosition
 End Sub
 
-' ×では消さずに隠す(並べたボタンと位置を保つ)
+'' Alt+F4などで閉じたときも, 消さずに隠す(並べたボタンと位置を保つ)
 Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
     SavePosition
     If CloseMode = vbFormControlMenu Then

@@ -1,5 +1,5 @@
 ﻿# PowerPointのアドイン「Paste Region」を作り, PowerPointに登録する(READMEの「入れ方」の2〜10をまとめて行う).
-# WakudoriMain.bas, WakudoriEvents.cls, WakudoriButton.cls, WakudoriPanel.txt, customUI14.xmlから, 次を作る.
+# WakudoriMain.bas, WakudoriEvents.cls, WakudoriButton.cls, WakudoriPanel.txt, WakudoriMessage.txt, customUI14.xmlから, 次を作る.
 #   - out\WakudoriMacro.pptm: コードを見たり直したりする用.
 #   - out\WakudoriMacro.ppam: アドイン本体(ホームタブのボタン入り). PowerPointはこの場所から読み込むので, outは消さない.
 #   - out\WakudoriMacro.ppam.bak: ボタンを入れる前のもの(読み込めないときの切り分け用).
@@ -80,11 +80,13 @@ try {
             '「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」にチェックを入れ, PowerPointを閉じてから, もう一度実行してください.')
     }
 
-    $form = $proj.VBComponents.Add($vbextCtMSForm)
-    $form.Name = 'WakudoriPanel'
-    $code = $form.CodeModule
-    if ($code.CountOfLines -gt 0) { $code.DeleteLines(1, $code.CountOfLines) }
-    $code.AddFromString((Get-Content -Raw -Encoding UTF8 (Join-Path $here 'WakudoriPanel.txt')))
+    foreach ($name in 'WakudoriPanel', 'WakudoriMessage') {
+        $form = $proj.VBComponents.Add($vbextCtMSForm)
+        $form.Name = $name
+        $code = $form.CodeModule
+        if ($code.CountOfLines -gt 0) { $code.DeleteLines(1, $code.CountOfLines) }
+        $code.AddFromString((Get-Content -Raw -Encoding UTF8 (Join-Path $here "$name.txt")))
+    }
     foreach ($f in 'WakudoriMain.bas', 'WakudoriEvents.cls', 'WakudoriButton.cls') {
         $proj.VBComponents.Import((Join-Path $here $f)) | Out-Null
     }

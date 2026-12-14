@@ -1,0 +1,142 @@
+' Wakudoriのアドインの注意書きの窓(見本). 挿入したユーザーフォームの名前をWakudoriMessageにし, このコードを全部貼る.
+' パネルと同じ見た目(題の帯, 文, クレイ色のOK)で出す. 部品はすべてコードで作るので, フォームには何も置かなくてよい.
+' WakudoriMainのNotifyから使う. OK, ×, Enter, Escで閉じる.
+Option Explicit
+
+Private Const PAD As Single = 12         ' 外側の余白
+Private Const INNER As Single = 260      ' 文の幅
+Private Const TITLE_H As Single = 24     ' 題の帯の高さ
+Private Const CLOSE_W As Single = 32     ' 帯の×の幅
+Private Const OK_W As Single = 64        ' OKの幅
+
+Private okBtn As WakudoriButton
+Private closeBtn As WakudoriButton
+Private textLabel As MSForms.Label
+Private WithEvents barBack As MSForms.Label
+Private WithEvents barText As MSForms.Label
+Private barLine As MSForms.Label
+Private WithEvents edge As MSForms.Label
+Private hWnd As LongPtr
+Private ownBar As Boolean
+Private hovered As Object
+
+Private Sub UserForm_Initialize()
+    Me.Caption = MESSAGE_WINDOW ' パネルと違う名前にして, 窓を分けて探す(画面には出ない)
+    Me.BackColor = RGB(250, 249, 245)
+
+    Set edge = Me.Controls.Add("Forms.Label.1", "Edge")
+    edge.BackStyle = fmBackStyleTransparent
+    edge.BorderStyle = fmBorderStyleSingle
+    edge.BorderColor = RGB(190, 188, 178)
+    edge.SpecialEffect = fmSpecialEffectFlat
+    Set barBack = Me.Controls.Add("Forms.Label.1", "BarBack")
+    barBack.BackStyle = fmBackStyleTransparent
+    Set barText = Me.Controls.Add("Forms.Label.1", "BarText")
+    barText.BackStyle = fmBackStyleTransparent
+    barText.Font.Name = "Yu Gothic UI"
+    barText.Font.Size = 10
+    barText.ForeColor = RGB(61, 61, 58)
+    barText.WordWrap = False
+    barText.Caption = PANEL_TITLE
+    Set barLine = Me.Controls.Add("Forms.Label.1", "BarLine")
+    barLine.BackStyle = fmBackStyleOpaque
+    barLine.BackColor = RGB(232, 230, 220)
+    barLine.BorderStyle = fmBorderStyleNone
+    Set closeBtn = New WakudoriButton
+    closeBtn.Create Me, "close", 13, False, RGB(61, 61, 58), RGB(20, 20, 19), RGB(250, 249, 245), RGB(232, 230, 220), RGB(209, 207, 197), -1
+    closeBtn.Caption = "×"
+    closeBtn.Tip = "Close"
+
+    Set textLabel = Me.Controls.Add("Forms.Label.1", "MessageText")
+    textLabel.BackStyle = fmBackStyleTransparent
+    textLabel.Font.Name = "Yu Gothic UI"
+    textLabel.Font.Size = 10
+    textLabel.ForeColor = RGB(20, 20, 19)
+    textLabel.WordWrap = True
+
+    Set okBtn = New WakudoriButton
+    okBtn.Create Me, "ok", 10, True, RGB(255, 255, 255), RGB(255, 255, 255), RGB(217, 119, 87), RGB(196, 98, 68), RGB(170, 82, 56), -1
+    okBtn.Caption = "OK"
+
+    hWnd = FormWindow(MESSAGE_WINDOW)
+    ownBar = RemoveCaption(hWnd)
+End Sub
+
+' 出す文を入れ, 文の長さに合わせて窓の大きさを決める(Showの前に呼ぶ)
+Public Sub SetText(ByVal text As String)
+    Dim w As Single, h As Single
+    textLabel.Caption = text
+    textLabel.Move PAD, TITLE_H + PAD, INNER, 20
+    textLabel.AutoSize = True ' WordWrapがTrueなので, 幅を保って高さだけ文に合う
+    textLabel.Width = INNER
+    w = INNER + PAD * 2
+    okBtn.Place w - PAD - OK_W, textLabel.Top + textLabel.Height + 12, OK_W, 22
+    h = textLabel.Top + textLabel.Height + 12 + 22 + PAD
+    edge.Move 0, 0, w, h
+    barBack.Move 1, 1, w - CLOSE_W - 2, TITLE_H - 2
+    barText.Move PAD, (TITLE_H - 15) / 2, w - CLOSE_W - PAD - 2, 15
+    barLine.Move 1, TITLE_H - 1, w - 2, 1
+    closeBtn.Place w - CLOSE_W - 1, 1, CLOSE_W, TITLE_H - 2
+    If ownBar Then
+        Me.Width = w
+        Me.Height = h
+    Else ' 帯を消せなかったときは, Windowsの帯と縁の分を足す
+        Me.Width = w + (Me.Width - Me.InsideWidth)
+        Me.Height = h + (Me.Height - Me.InsideHeight)
+    End If
+End Sub
+
+' WakudoriButtonが押されたときに呼ぶ
+Public Sub ButtonClicked(ByVal key As String)
+    Me.Hide ' okもcloseも閉じる. Showから戻り, NotifyがUnloadする
+End Sub
+
+' カーソルが乗ったボタン(WakudoriButtonが呼ぶ). 前に乗っていたボタンを普段の色に戻す
+Public Sub HoverButton(ByVal b As Object)
+    If Not hovered Is Nothing Then
+        If Not hovered Is b Then hovered.Normal
+    End If
+    Set hovered = b
+End Sub
+
+Private Sub Unhover()
+    If hovered Is Nothing Then Exit Sub
+    hovered.Normal
+    Set hovered = Nothing
+End Sub
+
+Private Sub UserForm_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub edge_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub barBack_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub barText_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    Unhover
+End Sub
+
+Private Sub barBack_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Button = 1 Then DragWindow hWnd
+End Sub
+
+Private Sub barText_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Button = 1 Then DragWindow hWnd
+End Sub
+
+' EnterとEscでも閉じる(標準のメッセージと同じ)
+Private Sub UserForm_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    If KeyCode = 13 Or KeyCode = 27 Then Me.Hide
+End Sub
+
+Private Sub UserForm_Activate()
+    If ownBar Then Exit Sub ' 作ったときに窓がまだなかったら, ここで帯を消す
+    hWnd = FormWindow(MESSAGE_WINDOW)
+    ownBar = RemoveCaption(hWnd)
+    If ownBar Then SetText textLabel.Caption
+End Sub
