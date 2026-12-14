@@ -72,6 +72,14 @@ try {
     }
     foreach ($name in $old) { $app.AddIns.Remove($name) }
 
+    # Microsoft Store版のOfficeは, PowerPointが前に%APPDATA%\Microsoft\AddInsへ保存したもの(手で入れた前の版)を
+    # 別の場所に置き, 本物の%APPDATA%のものより先に読む. 残っていると, 写した新しいものの代わりに読み込まれるので消す.
+    $shadow = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.Office.Desktop_*\LocalCache\Roaming\Microsoft\AddIns\WakudoriMacro.ppam'
+    foreach ($f in @(Get-ChildItem $shadow -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $f.FullName
+        Write-Host "Store版のOfficeに残っていた前の版のアドインを消しました: $($f.FullName)"
+    }
+
     $pres = $app.Presentations.Add($msoFalse)
     # Microsoft Store版のOfficeは, 外から書き換えたレジストリを見ないので, 上の設定が効かない.
     # その場合は, PowerPointの画面から設定をオンにしてもらう.
