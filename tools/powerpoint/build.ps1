@@ -1,9 +1,10 @@
 ﻿# PowerPointのアドイン「Paste Region」を作り, PowerPointに登録する(READMEの「入れ方」の2〜10をまとめて行う).
 # WakudoriMain.bas, WakudoriEvents.cls, WakudoriButton.cls, WakudoriPanel.txt, WakudoriMessage.txt, customUI14.xmlから, 次を作る.
+#   - %APPDATA%\Microsoft\AddIns\WakudoriMacro.ppam: アドイン本体(ホームタブのボタン入り). PowerPointはここから読み込む.
 #   - out\WakudoriMacro.pptm: コードを見たり直したりする用.
-#   - out\WakudoriMacro.ppam: アドイン本体(ホームタブのボタン入り). PowerPointはこの場所から読み込むので, outは消さない.
-#   - out\WakudoriMacro.ppam.bak: ボタンを入れる前のもの(読み込めないときの切り分け用).
-#   %APPDATA%に置かないのは, Microsoft Store版のOfficeが%APPDATA%への保存を別の場所へ移し, スクリプトから見えないため.
+#   - out\WakudoriMacro.ppam, out\WakudoriMacro.ppam.bak: 上のアドインの元と, ボタンを入れる前のもの(読み込めないときの切り分け用).
+#   PowerPointに保存させるのはoutまで. Microsoft Store版のOfficeは, PowerPointが%APPDATA%に保存したものを別の場所へ移し,
+#   スクリプトから見えなくなるため. %APPDATA%\Microsoft\AddInsへはスクリプトが写す. outは消してもよい.
 # 使い方: build.cmdをダブルクリックする(PowerPointは閉じておく).
 # スクリプトからVBAのコードを入れるため, 「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」を
 # 作業の間だけオンにし, 終わったら元に戻す.
@@ -13,6 +14,8 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $outDir = Join-Path $here 'out'
 $pptm = Join-Path $outDir 'WakudoriMacro.pptm'
 $ppam = Join-Path $outDir 'WakudoriMacro.ppam'
+$addinsDir = Join-Path $env:APPDATA 'Microsoft\AddIns'
+$installed = Join-Path $addinsDir 'WakudoriMacro.ppam'
 
 $ppSaveAsOpenXMLPresentationMacroEnabled = 25
 $ppSaveAsOpenXMLAddin = 30
@@ -25,6 +28,7 @@ if (Get-Process POWERPNT -ErrorAction SilentlyContinue) {
     exit 1
 }
 New-Item -ItemType Directory -Force $outDir | Out-Null
+New-Item -ItemType Directory -Force $addinsDir | Out-Null
 
 # Officeの版(16.0など)をPowerPointに聞く. 設定のレジストリの場所が版で変わるため.
 $probe = New-Object -ComObject PowerPoint.Application
@@ -57,7 +61,7 @@ try {
     $existing = $null
     $old = @()
     foreach ($a in $app.AddIns) {
-        if ($a.FullName -ieq $ppam) {
+        if ($a.FullName -ieq $installed) {
             $existing = $a
             $a.Loaded = $msoFalse
         } elseif ($a.Name -ieq 'WakudoriMacro') {
@@ -100,19 +104,21 @@ try {
 
     # ホームタブのボタンを入れる(ボタンを入れる前のものは WakudoriMacro.ppam.bak に残る)
     & (Join-Path $here 'add_ribbon.ps1') $ppam
+    # アドインのフォルダーへ写す(前のものは上で読み込みを外してあるので, 上書きできる)
+    Copy-Item -LiteralPath $ppam -Destination $installed -Force
 
     $addin = $existing
-    if (-not $addin) { $addin = $app.AddIns.Add($ppam) }
+    if (-not $addin) { $addin = $app.AddIns.Add($installed) }
     try { $addin.Loaded = $msoTrue } catch {}
     # AutoLoadをオンにしないと, PowerPointを開き直したときに登録が消えている.
     try { $addin.AutoLoad = $msoTrue } catch {}
     if ($addin.Loaded -ne $msoTrue) {
-        throw ("PowerPointがアドインを読み込めませんでした: $ppam`n" +
+        throw ("PowerPointがアドインを読み込めませんでした: $installed`n" +
             "切り分けのため, ボタンを入れる前の $ppam.bak を別の名前(.ppam)に写し, PowerPointの「開発」>「PowerPoint アドイン」>「新規追加」で読み込めるか試してください.")
     }
     $app.Quit()
     Write-Host "できました."
-    Write-Host "  アドイン: $ppam"
+    Write-Host "  アドイン: $installed"
     Write-Host "  コードを直す用: $pptm"
     Write-Host 'PowerPointを開くと, ホームタブの右端に「Paste Region」が出ます. マクロを有効にするか聞かれたら, 有効にしてください.'
 } catch {
