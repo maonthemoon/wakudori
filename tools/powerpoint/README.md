@@ -20,7 +20,7 @@ Wakudoriに保存した範囲を撮って, PowerPointの選んだ図形の場所
 
 ## 入れ方
 
-1. このフォルダーのファイルを, Windowsの好きな場所に置きます. 作ったアドインはこのフォルダーの`out`に置かれ, PowerPointはそこから読み込むので, 後で消したり動かしたりしない場所にします.
+1. Wakudoriを展開したフォルダーの`tools\powerpoint`(Releasesの1.0.0以降のZIPに入っています)を使います. gitでcloneした場合は, このフォルダーのファイルをWindowsの好きな場所に置きます. 作ったアドインはこのフォルダーの`out`に置かれ, PowerPointはそこから読み込むので, 後で消したり動かしたりしない場所にします.
 2. PowerPointを閉じ, `build.cmd`をダブルクリックします. アドインを作り(`out\WakudoriMacro.ppam`), PowerPointに登録するまで済みます. コードを見たり直したりするための`out\WakudoriMacro.pptm`もできます.
 3. PowerPointを開きます. マクロを有効にするか聞かれたら有効にします. ホームタブの右端に「Paste Region」が出ます.
 
